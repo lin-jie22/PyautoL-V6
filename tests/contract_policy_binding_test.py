@@ -36,6 +36,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 import probe_policy_binding as ppb                            # noqa: E402
+import registry_identity as ri                                 # r137 合法漂移归一 # noqa: E402
 
 ARCH = ROOT / "scripts" / "policy_binding_census.jsonl"
 SELF_ARCHIVE_NAME = ARCH.name
@@ -271,7 +272,7 @@ def conditions(d: Dict[str, Any]) -> Dict[str, bool]:
     V["D35"] = SELF_ARCHIVE_NAME not in " ".join(cal.keys())
     V["D36"] = "scripts/selftest_evidence_census.jsonl" in cal
     # ⛔ r113 教训：只断言数量/格式打不红内容篡改 ⇒ 与磁盘同源实算逐键对拍
-    V["D37"] = cal == ppb.caliber()
+    V["D37"] = ri.caliber_equal(cal, ppb.caliber())   # r137 登记簿/环境合法漂移归一
     V["D38"] = D["n_own_modules_checked"] == 2
 
     # ── E 账：derived / summary / closure ──

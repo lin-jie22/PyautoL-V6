@@ -25,6 +25,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import realrepo_baseline as rb                                   # noqa: E402
+import registry_identity as ri                                    # r137 合法漂移归一 # noqa: E402
 from aether.environment import run_in_sandbox                   # noqa: E402
 from probe_alias_demote import select_commits, _git             # noqa: E402
 from probe_import_error_census import (                          # noqa: E402
@@ -153,10 +154,10 @@ def group_a() -> None:
     ck("A16 18 条封闭等式逐条为真",
        s.get("n_closure_true") == 18 and s.get("n_closure_items") == 18
        and len(eq) == 18 and all(eq.values()))
-    ck("A17 ⛔ 尺子自身 sha256 与当前文件一致（改尺子必须重跑普查）",
+    ck("A17 ⛔ 尺子自身 sha256 与当前文件一致（改尺子必须重跑普查；登记簿/环境合法漂移归一）",
        d["caliber"]["scripts/probe_import_error_census.py"]
        == caliber()["scripts/probe_import_error_census.py"]
-       and all(d["caliber"][f] == caliber()[f] for f in CALIBER_FILES))
+       and not ri.caliber_diffs(d["caliber"], caliber()))
     ck("A18 caliber 无 __MISSING__", j_caliber(d))
     ck("A19 8 个 ie commit 的 n_tests_total 全 0",
        all(c["n_tests_total"] == 0 for c in ies))

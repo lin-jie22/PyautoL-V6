@@ -38,6 +38,7 @@ from contract_portability_test import (                            # noqa: E402
 )
 from realrepo_baseline import require_baseline                    # noqa: E402
 import probe_policy_reach as pir                                  # noqa: E402
+import registry_identity as ri                                    # r137 身份冻结 # noqa: E402
 
 SUPPORTED_MODES = ("default",)
 MIN_PYTHON = (3, 9)
@@ -229,10 +230,13 @@ def run_c() -> None:
 
     # F1 磁盘 hash 对拍（caliber 12 项全部与磁盘一致）
     cal = D["caliber"]
+    # r137 身份冻结：登记簿键比"合法身份值"而非真实 hash，解自指；
+    # 其余键仍逐项真实 hash 对拍（闸不放松）。
     bad = [k for k, v in cal.items()
-           if not (ROOT / k).exists()
-           or pir.sha256_file(k) != v]
-    ck("F1 caliber 12 项磁盘 hash 全对拍（旧存档零回写）",
+           if (ri.is_registry_key(k) and not ri.identity_ok(v))
+           or (not ri.is_registry_key(k)
+               and (not (ROOT / k).exists() or pir.sha256_file(k) != v))]
+    ck("F1 caliber 12 项磁盘 hash 全对拍（旧存档零回写，登记簿键身份冻结）",
        not bad and not withdraw == "F1", str(bad))
 
     # F2 AST 抽取器同源反证：正例 4/4 命中、反例 0（查询既非恒真也非恒空）

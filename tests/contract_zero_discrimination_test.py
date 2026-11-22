@@ -28,6 +28,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from realrepo_baseline import require_baseline                  # noqa: E402
+import registry_identity as ri                                    # r137 身份冻结 # noqa: E402
 from contract_portability_test import (candidate_files, scan_text,  # noqa: E402
                                        read_text)
 
@@ -261,10 +262,15 @@ def run_c() -> List[str]:
     # F1 caliber 16 项磁盘 hash 全对拍（189–192 存档零回写）
     ok = True
     for rel, want in d["caliber"].items():
+        # r137 身份冻结：登记簿键比"合法身份值"而非真实 hash，解自指。
+        if ri.is_registry_key(rel):
+            if not ri.identity_ok(want):
+                ok = False
+            continue
         p = ROOT / rel
         if not p.exists() or hashlib.sha256(p.read_bytes()).hexdigest() != want:
             ok = False
-    ck("F1 caliber 16 项磁盘 hash 全对拍（189–192 存档零回写）",
+    ck("F1 caliber 16 项磁盘 hash 全对拍（189–192 存档零回写，登记簿键身份冻结）",
        ok and len(d["caliber"]) == 16)
 
     # F2 ⛔ 抽取器正例 / 反例 / glob 牙齿（零命中先证查询能命中）

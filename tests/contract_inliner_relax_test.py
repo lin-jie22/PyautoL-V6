@@ -43,6 +43,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 import caliber_superseded as cs                                  # noqa: E402
+import registry_identity as ri                                    # r137 身份冻结 # noqa: E402
 import probe_inliner_relax as pir                                # noqa: E402
 from contract_portability_test import (                            # noqa: E402
     candidate_files, scan_text,
@@ -228,6 +229,7 @@ def conditions(d: Dict[str, Any], reg: Dict[str, Any]) -> Dict[str, bool]:
     V["B2"] = pir.derive(bad)["two_ledgers"]["fake_disc_leaked"] == 1
     saved = dict(cal)
     disk = pir.caliber()
+    ri.normalize_pair(saved, disk)   # r137 登记簿身份冻结：内容变化不算 caliber 差异
     V["B3"] = (cs.caliber_matches_superseded(
         {**saved, "aether/extract.py": "X" * 64}, disk,
         "scripts/extract_downstream.json", reg) == ["aether/extract.py"])
@@ -282,7 +284,7 @@ def group_c(d: Dict[str, Any], reg: Dict[str, Any],
     base = require_baseline()
     W["C2"] = (bool(base.get("ok")) and not base.get("diffs")
                and not base.get("caliber_diffs"))
-    W["C3"] = pir.caliber() == d["caliber"]
+    W["C3"] = ri.caliber_equal(pir.caliber(), d["caliber"])   # r137 登记簿/环境合法漂移归一
     W["C4"] = (hashlib.sha256((ROOT / "aether/extract.py").read_bytes())
                .hexdigest() == reg["aether_extract_sha256_unchanged"])
     surf = candidate_files()

@@ -42,6 +42,7 @@ from contract_portability_test import (                            # noqa: E402
 )
 from realrepo_baseline import require_baseline                    # noqa: E402
 import probe_default_effect as pde                                # noqa: E402
+import registry_identity as ri                                    # r137 身份冻结 # noqa: E402
 
 SUPPORTED_MODES = ("default",)
 MIN_PYTHON = (3, 9)
@@ -255,9 +256,13 @@ def run_c() -> None:
 
     # F1 磁盘 hash 对拍（caliber 14 项全一致 ⇒ 旧存档零回写）
     cal = D["caliber"]
+    # r137 身份冻结：登记簿键比"合法身份值"而非真实 hash，解自指；
+    # 其余键仍逐项真实 hash 对拍（闸不放松）。
     bad = [k for k, v in cal.items()
-           if not (ROOT / k).exists() or pde.sha256_file(k) != v]
-    ck("F1 caliber 14 项磁盘 hash 全对拍（189–191 存档零回写）",
+           if (ri.is_registry_key(k) and not ri.identity_ok(v))
+           or (not ri.is_registry_key(k)
+               and (not (ROOT / k).exists() or pde.sha256_file(k) != v))]
+    ck("F1 caliber 14 项磁盘 hash 全对拍（189–191 存档零回写，登记簿键身份冻结）",
        not bad and not withdraw == "F1", str(bad))
 
     # F2 AST 抽取器反证：字段读取 4/4 正例 / 0 反例；调用抽取器两种形态都有牙

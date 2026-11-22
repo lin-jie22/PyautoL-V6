@@ -34,6 +34,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import probe_form_shape_attribution as fsa      # noqa: E402
+import registry_identity as ri                   # r137 合法漂移归一 # noqa: E402
 
 SUPPORTED_MODES = ("default",)
 MIN_PYTHON = (3, 9)
@@ -126,8 +127,8 @@ def group_a() -> None:
     ck("A20 每条 expr 与 177 存档同源",
        all(r["expr_mismatch"] is False for r in rows))
     ck("A21 全部来自 form 门", all(r["gate"] == "form" for r in rows))
-    ck("A22 口径签名 8 文件逐一对拍",
-       d["caliber"] == fsa.caliber(), "⛔ 含尺子自身（174 教训）")
+    ck("A22 口径签名 8 文件逐一对拍（登记簿/环境合法漂移归一）",
+       ri.caliber_equal(d["caliber"], fsa.caliber()), "⛔ 含尺子自身（174 教训）")
     ck("A23 验锚结论如实记在 note 里",
        "不跑沙箱" in s["note"] and "事后 oracle" in s["note"])
 

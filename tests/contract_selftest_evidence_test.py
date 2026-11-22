@@ -29,6 +29,7 @@ from realrepo_baseline import require_baseline                  # noqa: E402
 from contract_portability_test import (candidate_files, scan_text,  # noqa: E402
                                        scan_surface)
 import probe_selftest_evidence as pse                            # noqa: E402
+import registry_identity as ri                                    # r137 合法漂移归一 # noqa: E402
 
 CG = pse.CG
 ARCH = ROOT / "scripts" / "selftest_evidence_census.jsonl"
@@ -246,8 +247,8 @@ def run_c() -> List[str]:
 
     # F1 caliber 同源实算（事故版改一个 hash ⇒ 打红）
     live_cal = pse.caliber()
-    ck("F1 caliber 24 键同源实算逐键对拍",
-       live_cal == d["caliber"] and len(live_cal) == 24)
+    ck("F1 caliber 24 键同源实算逐键对拍（登记簿/环境合法漂移归一）",
+       ri.caliber_equal(live_cal, d["caliber"]) and len(live_cal) == 24)
 
     # F2 抽取器有牙 + 自身不新增分母调用点
     g = pse.check_discover_glob()

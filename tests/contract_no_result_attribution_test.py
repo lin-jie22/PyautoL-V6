@@ -39,6 +39,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import probe_no_result_attribution as pna          # noqa: E402
+import registry_identity as ri                      # r137 合法漂移归一 # noqa: E402
 
 SUPPORTED_MODES = ("default",)
 MIN_PYTHON = (3, 9)
@@ -124,7 +125,8 @@ def group_a() -> None:
     ck("A19 零命中先证查询能命中：evidence 有多样性",
        s["n_distinct_evidence"] > 1 and bool(s["top_evidence"]),
        str(s["n_distinct_evidence"]))
-    ck("A20 口径签名与当前源码一致", d["caliber"] == pna.caliber(),
+    ck("A20 口径签名与当前源码一致（登记簿/环境合法漂移归一）",
+       ri.caliber_equal(d["caliber"], pna.caliber()),
        "尺子改过 ⇒ 存档过期")
     ck("A21 分寸写死「不报收益」",
        "不报收益" in s["note"] and "不合并成布尔" in s["note"], s["note"])

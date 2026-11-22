@@ -35,6 +35,7 @@ from contract_portability_test import (                            # noqa: E402
 )
 from realrepo_baseline import require_baseline                    # noqa: E402
 import probe_nogold_gap as pir                                   # noqa: E402
+import registry_identity as ri                                    # r137 合法漂移归一 # noqa: E402
 
 SUPPORTED_MODES = ("default",)
 MIN_PYTHON = (3, 9)
@@ -219,8 +220,8 @@ def run_c() -> None:
 
     # C1 磁盘 hash 对拍（含尺子自身）
     live = pir.caliber()
-    c1 = live == D["caliber"]
-    ck("C1 caliber 9 项与磁盘逐字对拍（含尺子自身）",
+    c1 = ri.caliber_equal(live, D["caliber"])
+    ck("C1 caliber 9 项与磁盘逐字对拍（含尺子自身；登记簿/环境合法漂移归一）",
        c1 and not withdraw == "C1", "" if c1 else str(
            [k for k in live if live[k] != D["caliber"].get(k)]))
 

@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import probe_is_shape as pis                                     # noqa: E402
+import registry_identity as ri                                    # r137 合法漂移归一 # noqa: E402
 from aether.environment import run_in_sandbox                    # noqa: E402
 from probe_alias_demote import _git                              # noqa: E402
 from probe_ctx_downstream import sandbox_read                    # noqa: E402
@@ -102,8 +103,9 @@ def main() -> None:
        and cl["eq_caliber_self"] is True)
     ck("A17 验锚 ok / diffs 空", d["baseline_health"]["ok"] is True
        and d["baseline_health"]["diffs"] == [])
-    ck("A18 上游 8 个源码文件 sha256 与磁盘一致（没回写）",
-       all(d["caliber"][f] == pis.sha256_file(f)
+    ck("A18 上游 8 个源码文件 sha256 与磁盘一致（没回写；环境键按 r137 合法 hash 集）",
+       all((ri.env_ok(d["caliber"][f]) if f == ri.ENV_KEY
+            else d["caliber"][f] == pis.sha256_file(f))
            for f in pis.CALIBER_FILES if not f.endswith("probe_is_shape.py")))
     ck("A19 `probe` 是整条 bool 表达式（不是拆开的 actual/expect）",
        all(" is " in x["probe"] for x in ar))

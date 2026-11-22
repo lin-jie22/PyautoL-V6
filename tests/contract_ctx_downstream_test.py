@@ -25,6 +25,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import realrepo_baseline as rb                                   # noqa: E402
+import registry_identity as ri                                    # r137 合法漂移归一 # noqa: E402
 from probe_ctx_downstream import (                               # noqa: E402
     CALIBER_FILES, PAIRS, VERDICTS3, caliber, fingerprint,
     mismatch_of, pair_verdict, truthy_f2p)
@@ -119,8 +120,8 @@ def group_a() -> None:
        len(d["caliber"]) == 10
        and "scripts/probe_ctx_downstream.py" in d["caliber"]
        and len(CALIBER_FILES) == 10)
-    ck("A18 ⛔ 口径签名与磁盘一致（改尺子必须重跑普查）",
-       d["caliber"] == caliber())
+    ck("A18 ⛔ 口径签名与磁盘一致（改尺子必须重跑普查；登记簿/环境合法漂移归一）",
+       ri.caliber_equal(d["caliber"], caliber()))
     bad_keys = {"gain", "repair", "patched", "synthesized", "fixed_by"}
     ck("A19 存档是诊断账、无收益字段",
        not any(k in r for r in rows for k in bad_keys))

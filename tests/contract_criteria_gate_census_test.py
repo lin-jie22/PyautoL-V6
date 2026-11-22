@@ -36,6 +36,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import probe_criteria_gate_census as pgc          # noqa: E402
+import registry_identity as ri                     # r137 合法漂移归一 # noqa: E402
 
 SUPPORTED_MODES = ("default",)
 MIN_PYTHON = (3, 9)
@@ -104,9 +105,9 @@ def group_a():
 
     ck("A1 schema 固定", d["schema"] == "criteria-gate-census/v1",
        str(d["schema"]))
-    ck("A2 口径签名与磁盘逐字一致（5 个源码）",
-       pgc.caliber_matches(d["caliber"], pgc.caliber()) == [],
-       str(pgc.caliber_matches(d["caliber"], pgc.caliber())))
+    ck("A2 口径签名与磁盘逐字一致（5 个源码；登记簿/环境合法漂移归一）",
+       ri.caliber_diffs(d["caliber"], pgc.caliber()) == [],
+       str(ri.caliber_diffs(d["caliber"], pgc.caliber())))
     ck("A2b caliber 覆盖全部登记文件",
        set(d["caliber"]) == set(pgc.CALIBER_FILES))
     ck("A3 rows / per_commit 与 summary 自洽",

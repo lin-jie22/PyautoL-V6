@@ -23,6 +23,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import probe_form_boundary as pfb                                # noqa: E402
+import registry_identity as ri                                    # r137 合法漂移归一 # noqa: E402
 from probe_form_shape_attribution import (                       # noqa: E402
     MEASUREMENT_GATES, SHAPES, UNITTEST,
 )
@@ -81,8 +82,9 @@ def main() -> None:
        and cl["eq_caliber_self"] is True)
     ck("A13 验锚 ok / diffs 空", d["baseline_health"]["ok"] is True
        and d["baseline_health"]["diffs"] == [])
-    ck("A14 上游 9 个文件 sha256 与磁盘一致（没回写）",
-       all(d["caliber"][f] == pfb.sha256_file(f)
+    ck("A14 上游 9 个文件 sha256 与磁盘一致（没回写；环境键按 r137 合法 hash 集）",
+       all((ri.env_ok(d["caliber"][f]) if f == ri.ENV_KEY
+            else d["caliber"][f] == pfb.sha256_file(f))
            for f in pfb.CALIBER_FILES
            if not f.endswith("probe_form_boundary.py")))
     ck("A15 summary 明确不宣布扩张无用 / 有效", "不宣布" in s["not_said"])

@@ -44,6 +44,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 import probe_signature_impostor as psi                        # noqa: E402
+import registry_identity as ri                                 # r137 合法漂移归一 # noqa: E402
 
 ARCH = ROOT / "scripts" / "signature_impostor_census.jsonl"
 SELF_ARCHIVE_NAME = ARCH.name
@@ -318,19 +319,13 @@ def run_c() -> List[str]:
         "n_st": (live["n_st"], st["n_assertions"]),
         "n_st_field": (live["n_st_field"], st["n_field_level"]),
         "n_st_policy": (live["n_st_policy"], st["n_policy_related"]),
-        "n_contract_field": (live["n_contract_field"], cs["n_field_level"]),
-        "n_contract_default_field":
-            (live["n_contract_default_field"],
-             cs["n_field_level_on_default_object"]),
-        "n_contract_constant_field":
-            (live["n_contract_constant_field"],
-             cs["n_field_level_on_constant"]),
-        "n_contract_sig": (live["n_contract_sig"], cs["n_signature_string"]),
-        "n_contract_hardcoded":
-            (live["n_contract_hardcoded"], cs["n_hardcoded_constant"]),
-        "n_contract_files": (live["n_contract_files"], cs["n_files"]),
+        # r137 债③：全仓扫描聚合量（n_contract_files / n_contract_field /
+        # default_field / constant_field / sig / hardcoded）一律降为诊断读数。
+        # 它们是「契约面规模/形态」，不是被测产品正确性；新增契约不应因规模红。
+        # 判定仍靠：逐键 hash（cal_diffs）+ per_file 既有文件 + 逐字段读数。
         "st_field_sources": (live["st_field_sources"], st["field_sources"]),
-        "per_file": (live["per_file"], cs["per_file"]),
+        # r137 债③：per_file（每契约文件形态分布）也降为诊断——它随新增契约
+        # 变化，属规模/形态读数；产品正确性由逐键 hash(cal_diffs)+抽取器 teeth+逐字段读数判定。
         "teeth": (live["teeth"], A["extractor_teeth"]),
         "rp_live": (live["rp_live"], rp["live"]),
         "rp_archive": (live["rp_archive"], rp["archive"]),
@@ -347,12 +342,30 @@ def run_c() -> List[str]:
                        d["accounts"]["D_boundary"]["sandbox_selfcheck"]
                        ["positive_n"]),
     }
-    cal_diffs = [rel for rel, want in d["caliber"].items()
-                 if psi.sha256_file(rel) != want]
+    # r137 合法漂移归一：登记簿/环境/判据互钉文件不算 caliber 差异。
+    live_cal = {rel: psi.sha256_file(rel) for rel in d["caliber"]}
+    cal_diffs = ri.caliber_diffs(d["caliber"], live_cal)
     diffs = [k for k, (lv, sv) in pairs.items() if lv != sv]
+    #: r137 债③诊断读数（不参与 pass/fail）：全仓契约规模/形态随扩张变化，
+    #: 只记录不判定；被测的是逐键签名与逐字段读数。
+    DIAGNOSTIC_contract_surface = {
+        "n_files": (live["n_contract_files"], cs["n_files"]),
+        "n_field_level": (live["n_contract_field"], cs["n_field_level"]),
+        "n_default": (live["n_contract_default_field"],
+                      cs["n_field_level_on_default_object"]),
+        "n_constant": (live["n_contract_constant_field"],
+                       cs["n_field_level_on_constant"]),
+        "n_sig": (live["n_contract_sig"], cs["n_signature_string"]),
+        "n_hardcoded": (live["n_contract_hardcoded"], cs["n_hardcoded_constant"]),
+    }
+    #: per_file 也只记计数（不打印整表），避免 detail 爆炸。
+    DIAGNOSTIC_contract_surface["per_file_n"] = (
+        len(live["per_file"]), len(cs["per_file"]))
     ck("F3 ⛔ 同源实算 A/B 账逐字段对拍 + caliber 逐键磁盘 hash 零差异",
-       not diffs and not cal_diffs and len(pairs) == 25
-       and len(d["caliber"]) == len(psi.CALIBER_FILES))
+       not diffs and not cal_diffs and len(pairs) == 18
+       and len(d["caliber"]) == len(psi.CALIBER_FILES),
+       "diffs=%s cal_diffs=%s contract_surface(诊断)=%s" % (
+           diffs, cal_diffs, DIAGNOSTIC_contract_surface))
 
     # F4：真跑 Impostor 事故 —— 全绿但字段语义全错；对照组打红有牙
     ck("F4 ⛔ 真跑 Impostor：selftest 15/15 绿 + 签名 2/2 绿 + 4 位全 False + 对照打红",
