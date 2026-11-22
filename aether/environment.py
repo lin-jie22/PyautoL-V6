@@ -51,7 +51,7 @@ _ID_PREFIX = 32
 # 沙箱内执行器：读源码 + 测试 spec，输出 JSON。
 # ⛔ 它**不判断**"好不好"，只报"每个断言的实际结果"——判断在 verifier 里。
 _RUNNER = r'''
-import json, sys, io, os, traceback, contextlib
+import json, sys, io, os, traceback, contextlib, re
 
 # ── V6 沙箱引导（audit hook）────────────────────────────────────────
 # ⛔ 装在**执行被测代码之前**：被测代码是不可信输入，它可能读 ~/.ssh、
@@ -242,6 +242,17 @@ try:
     else:
         ns = {"__name__": "task"}
         exec(compile(src, "task.py", "exec"), ns)
+    #: ── 多步判据形态（r136 / §207）：注入测试 setup prelude ─────────────
+    #: 被测模块只由 stdin 的 src 建立 ns；测试里的 setup 对象（如
+    #: `g = daterange(...)`）从来不在其中 ⇒ call 保留引用会 NameError、
+    #: 内联构造器会每次新建（§172 机械成因）。唯一出路：把 setup 语句
+    #: 单独作为 prelude 在 exec(src) 后 exec 进**同一 ns**，多步判据才能
+    #: 在同一对象上连续求值（第 n 次）。⛔ 放在 try 级别、if/else 之后 ⇒
+    #: 包/非包两种装载都生效；⛔ prelude 异常落进 err ⇒ 走 import-failed
+    #: 记账，不静默（R1 边界：审计 hook 已装，prelude 越界同样被拦）。
+    #: prelude 由调用方随 tests 传入，老路径不含该键 ⇒ 字节不变。
+    for _pk, _pv in (payload.get("prelude") or {}).items():
+        exec(compile(_pv, f"prelude::{_pk}", "exec"), ns)
 except Exception:
     err = traceback.format_exc()
 out = []
@@ -279,11 +290,34 @@ for t in tests:
                 out.append({"name": name, "passed": False, "why": "mismatch",
                             "evidence": f"bad raises spec: {_want!r}"})
                 continue
+            _match = t.get("match")   #: match= 形态（r136 / §171 f5f5cd8）
             try:
                 _go()
-            except _cls:
+            except _cls as _e:
                 ok, why = True, "behavior"
                 ev = f"raised={_want}"
+                if _match is not None:
+                    #: ⛔ 异常**消息**必须匹配正则 pattern（§171 的形态缺口：
+                    #:    现有形态只判异常类型，拿不到 `pytest.raises(
+                    #:    ..., match='...')` 的鉴别力）。⛔ pattern 是数据
+                    #:    （re.search），绝不 eval 成代码。⛔ 非字符串 /
+                    #:    非法正则 ⇒ mismatch（表外值不静默降级）；消息
+                    #:    不匹配 ⇒ mismatch ⇒ 归 behavior（强题，非 crash）。
+                    #:    不新增第四类 why（三类口径是尺子，第 83 条）。
+                    if not isinstance(_match, str):
+                        ok, why = False, "mismatch"
+                        ev = f"bad match spec: {_match!r}"
+                    else:
+                        try:
+                            _hit = re.search(_match, str(_e))
+                        except re.error as _re:
+                            ok, why = False, "mismatch"
+                            ev = f"bad match regex: {_re}"
+                        else:
+                            ok = bool(_hit)
+                            why = "behavior" if ok else "mismatch"
+                            ev = (f"raised={_want} match={_match!r} "
+                                  f"hit={ok} msg={str(_e)[:80]!r}")
             except BaseException as _e:
                 ok, why = False, "raise"
                 ev = f"raised={type(_e).__name__} expect={_want}"
@@ -838,7 +872,8 @@ def _mem_watchdog(proc: Any, cap_bytes: int, stop: Dict[str, bool],
 
 def run_in_sandbox(source: str, tests: List[Dict[str, Any]],
                    timeout: float = 10.0,
-                   pkg: Optional[Dict[str, Any]] = None) -> ExecResult:
+                   pkg: Optional[Dict[str, Any]] = None,
+                   prelude: Optional[Dict[str, str]] = None) -> ExecResult:
     """跑一次测试。**不做判断**，只报事实。
 
     ⛔ 崩溃/超时都被如实记账（rc / stderr），绝不返回"通过"。
@@ -867,6 +902,12 @@ def run_in_sandbox(source: str, tests: List[Dict[str, Any]],
     ⛔ 注意 `process` 这一层**拦不住文件系统越界**（读 /etc/hosts、
        写 /tmp 仍然可能）。这是诚实的边界，不是"已隔离"；想堵住它
        必须靠 OS 层，而 OS 层在部分环境用不了 —— 所以边界写在这里。
+
+    `prelude`（可选，r136 / §207 多步判据）：`{绑定名: setup 语句源码}`，
+    在被测源码 exec 之后、跑判据之前 exec 进**同一 ns**，使多步判据能
+    在同一对象上连续求值（第 n 次）。⛔ 默认 None ⇒ 老路径 spec 字节不变。
+    ⛔ 内容视为**可信 setup**（来自测试源码的 `name=rhs` 绑定），不是被测
+    代码；它同样跑在 audit hook 之下，越界会被拦（R1 边界）。
     """
     t0 = time.time()
     with tempfile.TemporaryDirectory(prefix="v6env_") as td:
@@ -876,6 +917,10 @@ def run_in_sandbox(source: str, tests: List[Dict[str, Any]],
         _pl: Dict[str, Any] = {"tests": tests}
         if pkg:
             _pl["pkg"] = pkg
+        #: ⛔ `prelude` 同理：仅非空才写 ⇒ 不含多步判据的老路径 spec 字节
+        #:    一字不变（第 81 条：默认不引入新键，避免误伤历史对拍）。
+        if prelude:
+            _pl["prelude"] = prelude
         spec.write_text(json.dumps(_pl), encoding="utf-8")
         runner.write_text(_RUNNER, encoding="utf-8")
 
