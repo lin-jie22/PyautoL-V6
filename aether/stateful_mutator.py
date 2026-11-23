@@ -1,0 +1,134 @@
+"""状态机变异算子（r145，最小切口）：注入「第 n 次才错」的 bug。
+
+⛔ 为什么是**新文件**而不是给 `aether/environment.py::_Mutator` 加一个 `visit_*`：
+
+1. `DEFAULT_MUTATION_KINDS` / `ALL_MUTATION_KINDS` 是**判据口径**（尺子）——
+   加一个 kind 会让 `contract_sampling_test` 的平衡采样、`contract_worldgen_test:252`
+   的 6-tuple、`mutation_sites` 的 `which` 点位全部换口径，既有账本不可比
+   （`environment.py:1258` 的注释把这叫「偷偷改了考卷」）。
+2. `environment.py` 的 hash 被 r137 归一层登记新旧双值；改它会引入连锁。
+3. 本算子是**新实验维度**，默认不进任何生产 kind 全集；只有显式调用才生效。
+
+⇒ 新文件承载、零改 environment.py、零 kind 全集漂移、零存档连锁。
+
+算子语义（纯 AST 结构判据）：
+- 候选：函数体内含 `Yield`/`YieldFrom` 的生成器函数。
+- 变异：「终止条件丢失」——删掉函数体末尾的 `Return`，在末尾追加
+  `while True: yield <最后一个 yield 的值>`，使生成器永不终止。
+- 这是**只有多步判据能区分**的 bug 类：单步 `next(once())` 健康/变异都返回
+  第一个值；多步 `first=1, second=raises StopIteration` 健康 2/2、变异 1/2
+  （第二次该抛没抛 ⇒ why=mismatch ⇒ behavior 强题，非 crash）。
+
+fail-closed：无候选点位 / 变异点变不动 ⇒ 抛 `ValueError`（与原 `mutate_source`
+「语法错误不静默返回原文」同源），绝不产出「看起来合成成功但什么都没变」的假任务。
+"""
+
+from __future__ import annotations
+
+import ast
+from typing import Any, Iterable, List, Optional, Tuple
+
+#: 本算子的 kind 名（独立命名空间，不进 environment 的 kind 全集）。
+STATEFUL_KIND = "stateful"
+
+
+class StatefulMutator(ast.NodeTransformer):
+    """AST 级状态机变异：与 `_Mutator` 同款 `which` 选点 + `site_kinds` 点位表。
+
+    ⛔ `which=-1` 为探针模式：永不命中，走完整棵树 ⇒ `site_kinds` 拿到全部点位，
+    保证「点位枚举」与「真实变异」同源（同一类的同一次遍历）。
+    """
+
+    def __init__(self, which: int = 0, kinds: Iterable[str] = (STATEFUL_KIND,)):
+        if isinstance(kinds, str):
+            raise TypeError(
+                f"kinds 应是 Iterable[str]，实得 str {kinds!r}（set(str) 会拆成字符）")
+        self.which = which
+        self.kinds = set(kinds)
+        self.seen = 0
+        self.done = False
+        self.desc = ""
+        self.site_kinds: List[str] = []
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.AST:
+        return self._visit_gen(node)
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> ast.AST:
+        return self._visit_gen(node)
+
+    def _last_yield_value(self, node: ast.AST) -> Optional[ast.expr]:
+        """取函数体里最后一个非空 `yield` 的值节点（深拷一份，避免复用原节点）。"""
+        last: Optional[ast.expr] = None
+        for x in ast.walk(node):
+            if isinstance(x, ast.Yield) and x.value is not None:
+                last = x.value
+        if last is None:
+            return None
+        return _clone_expr(last)
+
+    def _visit_gen(self, node: ast.AST) -> ast.AST:
+        self.generic_visit(node)
+        if STATEFUL_KIND not in self.kinds:
+            return node
+        is_gen = any(isinstance(x, (ast.Yield, ast.YieldFrom))
+                     for x in ast.walk(node))
+        if not is_gen:
+            return node
+
+        self.seen += 1
+        self.site_kinds.append(STATEFUL_KIND)
+        if self.done or self.seen - 1 != self.which:
+            return node
+
+        val = self._last_yield_value(node)
+        if val is None:
+            #: 生成器但所有 yield 都是裸 `yield`（产 None）——变不动，不静默。
+            return node
+
+        name = getattr(node, "name", "<anon>")
+        # 规则：删末尾 Return，追加可达的无限 yield。
+        body = [s for s in node.body if not isinstance(s, ast.Return)]
+        if not body:
+            return node
+        body.append(ast.While(
+            test=ast.Constant(value=True),
+            body=[ast.Expr(value=ast.Yield(value=val))],
+            orelse=[],
+        ))
+        node.body = body
+        self.done = True
+        self.desc = f"状态机终止条件丢失：{name}() 的 return→无限 yield"
+        return node
+
+
+def _clone_expr(node: ast.expr) -> ast.expr:
+    """只深拷值表达式（返回一个新节点，位置信息保留以利 render）。"""
+    return ast.parse(ast.unparse(node), mode="eval").body
+
+
+def mutation_sites(source: str,
+                   kinds: Iterable[str] = (STATEFUL_KIND,)) -> List[str]:
+    """枚举全部状态机变异点位：`site_kinds[i]` = `which=i` 的维度。
+
+    ⛔ 与真实变异同源：同一个 `StatefulMutator` 类的探针模式遍历。
+    """
+    tree = ast.parse(source)
+    m = StatefulMutator(which=-1, kinds=kinds)
+    m.visit(tree)
+    return list(m.site_kinds)
+
+
+def mutate_stateful(source: str, which: int = 0,
+                    kinds: Iterable[str] = (STATEFUL_KIND,)) -> Tuple[str, str]:
+    """对源码做一次状态机变异，返回 (新源码, 描述)。
+
+    ⛔ 无点位 / 变不动 ⇒ 抛 `ValueError`（fail-closed，不静默返回原文）。
+    """
+    tree = ast.parse(source)            # 语法错误自然抛，不静默
+    m = StatefulMutator(which=which, kinds=kinds)
+    new_tree = m.visit(tree)
+    ast.fix_missing_locations(new_tree)
+    if not m.done:
+        raise ValueError(
+            f"没有可变的状态机点位（which={which}；site_kinds={m.site_kinds}）")
+    return ast.unparse(new_tree), m.desc
