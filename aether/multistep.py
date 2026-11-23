@@ -52,3 +52,43 @@ def extract_prelude_all(test_src: str) -> Dict[str, Dict[str, str]]:
         scope: {name: f"{name} = {ast.unparse(rhs)}" for name, rhs in binds.items()}
         for scope, binds in envs.items()
     }
+
+
+def _contains_assert(node: ast.AST) -> bool:
+    """子树里是否含 `assert`（含嵌套循环/分支内的 assert）。"""
+    return any(isinstance(x, ast.Assert) for x in ast.walk(node))
+
+
+def extract_setup_prelude(test_src: str, scope: str = "<module>") -> Dict[str, str]:
+    """结构型 setup 抽取（B 专项 / r143）：切出**纯 setup 语句**，含循环内方法调用。
+
+    `extract_prelude` 只覆盖 `name = rhs` 简单绑定（L2 同源 collect_bindings），
+    对 `for i in xs: obj.add(i)` 这类 setup 无能为力——方法调用不是赋值，
+    collect_bindings 收不到；而断言循环里的 `index = obj.index(i)` 又会被
+    误收成有害绑定（含未定义 i ⇒ runner import-failed，r141 实测）。
+
+    本函数用**纯 AST 结构判据**（非名字启发式，绕开 r142 死结）：
+      - 在 `scope` 函数体（module 层则用模块体）里，按源码顺序保留所有
+        **整棵子树不含 `ast.Assert`** 的顶层语句；
+      - 每条语句 `ast.unparse` 成独立 prelude 语句串，键用 `setup_0..n` 序号
+        （runner 只按 value exec，key 是标签，见 environment.py:254）。
+    于是 setup 的 add 循环被保留、断言循环（含 assert 及其 `index=...` 兄弟
+    绑定）被整棵排除。这是「归位从宽、判定从严」：少抽一条 setup 顶多让
+    判据不可用（runner fail-closed），抽错一条才会假绿——结构规则宁可少抽。
+
+    ⛔ 不调用 collect_bindings（它只认赋值，语义不同），但**不另造 IO/import
+    闸**：渲染出的语句仍由 runner 的 audit hook 在 exec 时兜底 fail-closed
+    （L1 R1）。未知 scope ⇒ 空 prelude；无 setup 语句 ⇒ 空（老路径不变）。
+    """
+    tree = ast.parse(test_src)
+    if scope == "<module>":
+        body = tree.body
+    else:
+        fn = next((n for n in ast.walk(tree)
+                   if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                   and n.name == scope), None)
+        if fn is None:
+            return {}
+        body = fn.body
+    setup = [st for st in body if not _contains_assert(st)]
+    return {f"setup_{i}": ast.unparse(st) for i, st in enumerate(setup)}

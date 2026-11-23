@@ -30,7 +30,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from aether.environment import run_in_sandbox  # noqa: E402
-from aether.multistep import extract_prelude, extract_prelude_all  # noqa: E402
+from aether.multistep import (extract_prelude, extract_prelude_all,  # noqa: E402
+                              extract_setup_prelude)
 
 FAILS = []
 
@@ -167,8 +168,72 @@ ck("E5 module 层无绑定、setup 只在 test_next 作用域（不串味）",
 ck("E6 未知作用域 ⇒ 空 prelude（不猜测、不回退）",
    extract_prelude(T_SRC, "nonexistent") == {})
 
+# ── F 组（B / r143）：结构型 setup 抽取（循环内方法调用 → 真实 runner）─
+print("F 组：结构型 setup 抽取 extract_setup_prelude（AST 切分，绕开 r142 死结）")
+ISET_SRC = '''from boltons.setutils import IndexedSet
+def test_iset_index_method():
+    original_list = list(range(8, 20)) + list(range(8))
+    indexed_list = IndexedSet()
+    for i in original_list:
+        indexed_list.add(i)
+    for i in original_list:
+        index = indexed_list.index(i)
+        assert index == 0
+        indexed_list.pop(index)
+'''
+ISET_IMPL = '''class IndexedSet:
+    def __init__(self): self._l = []
+    def add(self, x):
+        if x not in self._l: self._l.append(x)
+    def index(self, x): return self._l.index(x)
+    def pop(self, i): return self._l.pop(i)
+'''
+ISET_TESTS = [{"name": "i0", "call": "indexed_list.index(original_list[0])", "expect": 0},
+              {"name": "p0", "call": "indexed_list.pop(0)", "expect": 8},
+              {"name": "i1", "call": "indexed_list.index(original_list[1])", "expect": 0}]
+
+fpl = extract_setup_prelude(ISET_SRC, "test_iset_index_method")
+#: F1 结构切分：保留 add 循环、整棵排除断言循环（含有害 index=... 兄弟绑定）
+all_prelude = "\n".join(fpl.values())
+ck("F1 结构切出任含 add 循环", "indexed_list.add(i)" in all_prelude, str(fpl))
+ck("F2 ⛔ 断言循环整棵排除（无 assert / 无有害 index 绑定）",
+   "assert" not in all_prelude and "index = indexed_list.index" not in all_prelude,
+   str(fpl))
+ck("F3 module 层只有 import（不把顶层语句误当 setup 串味）",
+   "IndexedSet" in "\n".join(extract_setup_prelude(ISET_SRC, "<module>").values()))
+
+#: F4 抽出的 setup 喂真实runner：循环方法调用执行，多步状态演进 3/3
+fi = run_in_sandbox(ISET_IMPL, ISET_TESTS, timeout=15.0, prelude=fpl)
+ck("F4 结构抽取 prelude → 真实 runner 多步 3/3（循环 add 真执行）",
+   all(r["passed"] for r in fi.results),
+   str([(r["passed"], r["why"], r["evidence"][:40]) for r in fi.results]))
+
+#: 反证 1：撤出 prelude ⇒ NameError（证明 F4 pass 成因是抽取内容）
+fi_off = run_in_sandbox(ISET_IMPL, ISET_TESTS, timeout=15.0, prelude={})
+ck("F5 ⛔ 撤出 setup prelude ⇒ 全 NameError（抽取内容是唯一成因）",
+   all((not r["passed"]) and "NameError" in r["evidence"] for r in fi_off.results),
+   str([(r["passed"], r["evidence"][:40]) for r in fi_off.results]))
+
+#: 反证 2：断言循环里若被错误收进 prelude（旧行为模拟）⇒ 整组 fail-closed
+fi_bad = run_in_sandbox(ISET_IMPL, ISET_TESTS, timeout=15.0,
+                        prelude={"bad": "index = indexed_list.index(i)"})
+ck("F6 ⛔ 有害绑定喂 runner ⇒ fail-closed(why=import) 不假绿",
+   all((not r["passed"]) and r["why"] == "import" for r in fi_bad.results),
+   str([(r["passed"], r["why"]) for r in fi_bad.results]))
+
+#: 反证 3：篡改 add 循环（range 8→20 改为 7→19）⇒ 首元素 index 变化 ⇒ 判据转红
+fpl_tamper = {k: (v.replace("range(8, 20)", "range(20, 30)") if "original_list" in v else v)
+              for k, v in fpl.items()}
+fi_tamper = run_in_sandbox(ISET_IMPL, ISET_TESTS, timeout=15.0, prelude=fpl_tamper)
+ck("F7 ⛔ 篡改 setup 源数据 ⇒ 判据转红（闸有牙、非万能放行）",
+   not all(r["passed"] for r in fi_tamper.results),
+   str([(r["passed"], r["evidence"][:40]) for r in fi_tamper.results]))
+
+ck("F8 未知 scope ⇒ 空 prelude（不猜测）",
+   extract_setup_prelude(ISET_SRC, "nonexistent") == {})
+
 print(f"\n{'='*60}")
 if FAILS:
     print(f"FAIL {len(FAILS)}: {FAILS}")
     sys.exit(1)
-print("OK: L1 prelude+match + L2 抽取层同源产出契约全绿（含反证）")
+print("OK: L1 prelude+match + L2 抽取层同源 + B 结构型 setup 抽取全绿（含反证）")
