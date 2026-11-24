@@ -183,8 +183,18 @@ def score_source(source: str, tests: List[Dict[str, Any]],
     """
     if not isinstance(source, str):
         return -1, [f"source 不是 str：{type(source).__name__}"], True
+    #: r147 消费链：把判据里的 setup prelude 汇总后交给 runner。
+    #: ⛔ 与 `Environment.from_dir` 同源：prelude 的单一事实源是每条 test
+    #:    的 `prelude` 键（顶层已下沉进来）。`setdefault` ⇒ 先出现者优先，
+    #:    与 from_dir「test 自带优先」一致；无 prelude 的老判据合并结果为空
+    #:    ⇒ `prelude={}` 传下去与不传一字不差（runner:885）。
+    prelude: Dict[str, str] = {}
+    for _t in tests or ():
+        for _k, _v in (_t.get("prelude") or {}).items():
+            prelude.setdefault(_k, _v)
     try:
-        v = run_in_sandbox(source, tests, timeout=timeout, pkg=pkg)
+        v = run_in_sandbox(source, tests, timeout=timeout, pkg=pkg,
+                           prelude=prelude or None)
     except Exception as e:                                     # noqa: BLE001
         return -1, [f"runner error: {type(e).__name__}: {e}"], True
     if getattr(v, "import_error", None):
@@ -321,6 +331,57 @@ def synth_candidates(source: str, focus: List[str],
             continue
         if cand and cand != source:
             out.append((f"{kind}@L{node.lineno}", cand, mode))
+
+    #: r148 生成器终止恢复：多步判据的拟合 bug 是「第 n 次该停却无限产」
+    #:    （`while True: yield <val>`），老三类变异点（Compare/int/BinOp）
+    #:    一个都不命中 ⇒ 候选 0 ⇒ 定位再准也搜不出修复。
+    #: ⛔ 判据严格：While(test=True) + 无 orelse + body 全是 yield 表达式。
+    #:    把循环体**展开成顺序 yield**（保留 yield ⇒ 仍是生成器且终止）。
+    #: ⛔ 只加候选：不含该形状的函数（健康源/普通函数）mut 返回 None ⇒
+    #:    render_patch 返回 unchanged ⇒ 不追加，老候选数零漂移。
+    def _is_infinite_yield_while(n: ast.AST) -> bool:
+        return (isinstance(n, ast.While)
+                and isinstance(n.test, ast.Constant) and n.test.value is True
+                and not n.orelse and bool(n.body)
+                and all(isinstance(s, ast.Expr)
+                        and isinstance(s.value, (ast.Yield, ast.YieldFrom))
+                        for s in n.body))
+
+    #: ⛔ 节点身份不能用 `in` 比：render_patch 内部重新 parse 了树，
+    #:    节点对象是新的。用 (type, lineno, col_offset) 定位（与 _find_node
+    #:    同款判据），否则子树坐标匹配不上 ⇒ 候选恒 0（开发时实踩）。
+    def _loc(n: ast.AST) -> tuple:
+        return (type(n), getattr(n, "lineno", None),
+                getattr(n, "col_offset", None))
+
+    for sc in scopes:
+        targets = [n for n in ast.walk(sc) if _is_infinite_yield_while(n)]
+        if not targets:
+            continue
+        locs = {_loc(n) for n in targets}
+
+        def _unroll(t, _g=None, _locs=locs):
+            changed = False
+            for fn in ast.walk(t):
+                if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    continue
+                newbody = []
+                for s in fn.body:
+                    if _loc(s) in _locs:
+                        changed = True
+                        newbody.extend(__import__("copy").deepcopy(s.body))
+                    else:
+                        newbody.append(s)
+                if changed:
+                    fn.body = newbody
+            return t if changed else None
+
+        try:
+            cand, mode = render_patch(source, source, _unroll)
+        except Exception:                                      # noqa: BLE001
+            continue
+        if cand and cand != source:
+            out.append((f"gen-unroll@{targets[0].lineno}", cand, mode))
     return out
 
 
@@ -355,9 +416,19 @@ def synthesize_patch(broken_src: str,
         return res                          #: 基线都跑不起来 ⇒ 本层无从判断
 
     #: ⛔ 定位文本 = 判据名 **+ call 表达式**：只给名字会漏（名字可能是编号）
+    #: ⛔ r148：多步判据的 call 是 `next(__g)`，`__g` 是 prelude 里
+    #:    `__g = once(2)` 绑的对象、源码无此名 ⇒ 单靠 call 定位不到 once。
+    #:    把**该判据自带的 prelude 源码**一并拼入文本（`once` 出现在赋值
+    #:    右侧），locate_focus 的 _idents 就能追到顶层定义。
+    #:    ⛔ 只加不替换：老判据无 prelude ⇒ prelude_text="" ⇒ 文本逐字不变。
     bad_set = set(bad)
-    texts = [f"{t.get('name', '')} {t.get('call', '')}"
-             for t in tests if t.get("name") in bad_set]
+    texts = []
+    for t in tests:
+        if t.get("name") not in bad_set:
+            continue
+        prelude_text = " ".join(str(v) for v in
+                                (t.get("prelude") or {}).values())
+        texts.append(f"{t.get('name', '')} {t.get('call', '')} {prelude_text}")
     focus = locate_focus(broken_src, texts)
     res.focus = tuple(focus)
     if not focus:

@@ -49,6 +49,8 @@ ENV_KEY = "aether/environment.py"
 ENV_LEGAL_HASHES = frozenset({
     "ee35fe9d77361fc807bf8a4d26839020c76eafd266eb23a90bc008577b5c2d38",  # L1 前
     "eac8afd54b90dd8147308697f0f555452f1ceb0d2dbf5eec4e0eb7cfe4a0fa14",  # L1 后
+    # r147 消费链：from_dir 顶层 prelude 下沉进 test（只加键、老 env 零漂移）。
+    "2a3801acad3fe60d14075e98946d5e64f924afff6118214aa794a110d471ab8d",
 })
 ENV_CANONICAL = "eac8afd54b90dd8147308697f0f555452f1ceb0d2dbf5eec4e0eb7cfe4a0fa14"
 

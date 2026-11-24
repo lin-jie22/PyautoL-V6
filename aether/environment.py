@@ -377,8 +377,25 @@ class Environment:
         root = Path(root)
         src = (root / "task.py").read_text(encoding="utf-8")
         tests = json.loads((root / "tests.json").read_text(encoding="utf-8"))
+        top_prelude: Dict[str, str] = {}
         if isinstance(tests, dict):
+            top_prelude = tests.get("prelude") or {}
             tests = tests.get("tests", [])
+        #: r147 消费链：tests.json **顶层** prelude → 下沉进每条 test 的
+        #: `prelude` 键（runner 只在 payload 顶层读 setup，而 score_source
+        #: 只拿到 `tests` 数组 —— 两处口径不同源，故在此处统一）。
+        #: ⛔ 只加键不覆盖：test 自带 prelude（更细粒度 setup）优先，
+        #:    老 env（14 份 tests.json 无顶层 prelude）逐字零漂移。
+        if top_prelude:
+            _merged = []
+            for _t in tests:
+                _tc = dict(_t)
+                if isinstance(_tc.get("prelude"), dict) and _tc["prelude"]:
+                    pass                     #: test 自带 ⇒ 优先，不覆盖
+                else:
+                    _tc["prelude"] = dict(top_prelude)
+                _merged.append(_tc)
+            tests = _merged
         return Environment(env_id=env_id or root.name, source=src,
                            tests=tuple(tests), note=str(root))
 
