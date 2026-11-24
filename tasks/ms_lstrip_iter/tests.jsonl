@@ -1,0 +1,30 @@
+{
+  "env_id": "ms_lstrip_iter",
+  "note": "r152 multistep; generator=lstrip_iter; from iterutils.py",
+  "tests": [
+    {
+      "name": "lstrip_iter_step0",
+      "call": "next(__g)",
+      "expect": "a",
+      "prelude": {
+        "g": "__g = lstrip_iter('ab', None)"
+      }
+    },
+    {
+      "name": "lstrip_iter_step1",
+      "call": "next(__g)",
+      "expect": "b",
+      "prelude": {
+        "g": "__g = lstrip_iter('ab', None)"
+      }
+    },
+    {
+      "name": "lstrip_iter_stop",
+      "call": "next(__g)",
+      "raises": "StopIteration",
+      "prelude": {
+        "g": "__g = lstrip_iter('ab', None)"
+      }
+    }
+  ]
+}

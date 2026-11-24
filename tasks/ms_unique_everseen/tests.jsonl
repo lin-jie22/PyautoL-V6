@@ -1,0 +1,30 @@
+{
+  "env_id": "ms_unique_everseen",
+  "note": "r152 multistep; generator=unique_everseen; from recipes.py",
+  "tests": [
+    {
+      "name": "unique_everseen_step0",
+      "call": "next(__g)",
+      "expect": "a",
+      "prelude": {
+        "g": "__g = unique_everseen('ab', None)"
+      }
+    },
+    {
+      "name": "unique_everseen_step1",
+      "call": "next(__g)",
+      "expect": "b",
+      "prelude": {
+        "g": "__g = unique_everseen('ab', None)"
+      }
+    },
+    {
+      "name": "unique_everseen_stop",
+      "call": "next(__g)",
+      "raises": "StopIteration",
+      "prelude": {
+        "g": "__g = unique_everseen('ab', None)"
+      }
+    }
+  ]
+}

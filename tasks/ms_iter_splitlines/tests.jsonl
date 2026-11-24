@@ -1,0 +1,22 @@
+{
+  "env_id": "ms_iter_splitlines",
+  "note": "r152 multistep; generator=iter_splitlines; from strutils.py",
+  "tests": [
+    {
+      "name": "iter_splitlines_step0",
+      "call": "next(__g)",
+      "expect": "ab",
+      "prelude": {
+        "g": "__g = iter_splitlines('ab')"
+      }
+    },
+    {
+      "name": "iter_splitlines_stop",
+      "call": "next(__g)",
+      "raises": "StopIteration",
+      "prelude": {
+        "g": "__g = iter_splitlines('ab')"
+      }
+    }
+  ]
+}

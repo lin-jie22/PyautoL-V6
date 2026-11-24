@@ -28,10 +28,12 @@ MARKER_VERSION = 1
 #: 骨架里要建的目录（相对 root）。
 SKELETON_DIRS = (DATA_DIRNAME, TASKS_DIRNAME, BACKUPS_DIRNAME)
 
-#: 一个示例任务集由这两个文件构成（`Environment.from_dir` 只读它们）。
+#: 一个示例任务集由这些文件构成（`Environment.from_dir` 只读它们）。
 #: ⛔ 与 `pyproject.toml` 的 `package-data` **必须**一致：那边少一个，
 #:    装出来的 wheel 里就只有半个示例（而 `init` 会静默物化半份）。
-SEED_FILES = ("task.py", "tests.json")
+#: r152：`tests.jsonl` 是多步 env 的判据文件（`from_dir` 已兼容），
+#:    老 env 仍只有 `tests.json` ⇒ 两种都登记，逐 env 只复制它实际有的那个。
+SEED_FILES = ("task.py", "tests.json", "tests.jsonl")
 
 __all__ = ["MARKER_VERSION", "SKELETON_DIRS", "SEED_FILES", "is_workspace",
            "init", "seed_tasks"]

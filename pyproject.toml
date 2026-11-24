@@ -74,6 +74,7 @@ version = { attr = "aether._version.CODE_VERSION" }
 aether = ["py.typed",
           "seeds/tasks/*/task.py",
           "seeds/tasks/*/tests.json",
+          "seeds/tasks/*/tests.jsonl",
           #: ⛔ r61 补：控制台页面是**单文件**（index.html，零构建）。它同样是
           #:    仓库资产 ⇒ 不点名叫它，装完之后 `aether ui` 起来就死在
           #:    「找不到控制台页面」（实测装态 rc=1，API 却是好的）。

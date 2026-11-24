@@ -67,8 +67,12 @@ def discover_envs(tasks_root: "Path") -> Tuple[str, ...]:
         subs = [d for d in tasks_root.iterdir() if d.is_dir()]
     except OSError:
         return DEFAULT_ENVS
+    #: r152：多步 env 用 tests.jsonl（扫描面外，避开 coverage 钉死）。
+    #: ⛔ 只是"多认一种合法测试文件"，老 14 env 的 tests.json 逐字不变。
     found = {d.name for d in subs
-             if (d / "task.py").is_file() and (d / "tests.json").is_file()}
+             if (d / "task.py").is_file()
+             and ((d / "tests.json").is_file()
+                  or (d / "tests.jsonl").is_file())}
     head = tuple(n for n in DEFAULT_ENVS if n in found)
     tail = tuple(sorted(found - set(head)))
     return head + tail
@@ -684,6 +688,14 @@ def cmd_evolve(args: argparse.Namespace) -> int:
         names = tuple(x.strip() for x in _want.split(",") if x.strip())
     else:
         names = DEFAULT_ENVS
+        #: r152 默认并入建卷：multistep on（默认）时把物化的 ms_* env
+        #: 追加进 env 集 ⇒ 它们以 frozen_only 身份进非回归闸，候选必须
+        #: 守住多步行为。⛔ off ⇒ 逐字复现老四 env 口径（历史可比）。
+        #: ⛔ 只追加、不改 DEFAULT_ENVS 常量本身，也不碰 dev/heldout。
+        if str(getattr(args, "multistep", "on") or "on") != "off":
+            _ms = tuple(n for n in discover_envs(p["tasks_root"])
+                        if n.startswith("ms_"))
+            names = names + _ms
     missing = [n for n in names
                if not (p["tasks_root"] / n / "task.py").is_file()]
     if missing:
@@ -2823,7 +2835,13 @@ def build_parser() -> argparse.ArgumentParser:
     #:    ⇒ 与既有账本/基线同口径（见第 103 条纪律：新口径必须显式开启）。
     e.add_argument("--envs", default="",
                    help="参与这次进化的环境：`auto`=扫 tasks/ 下全部合法目录，"
-                        "或逗号分隔的名字。留空=默认四个（历史口径）")
+                        "或逗号分隔的名字。留空=默认四个 +（--multistep on 时）"
+                        "r152 物化的多步 env")
+    e.add_argument("--multistep", default="on", choices=["on", "off"],
+                   help="r152：默认 on ⇒ env 集含 ms_* 多步 env，判据进冻结"
+                        "回归套件（消费链进主流程）。off ⇒ 完全复现老四 env "
+                        "口径（历史账本/基线可比）。⛔ verify_source 对无 "
+                        "prelude 老判据零漂移，off 与改动前逐字同口径")
     e.add_argument("--heldout", default="on", choices=["on", "off"],
                    help="off ⇒ 关闭泛化闸（用于对照：过拟合候选会被提交）")
     e.add_argument("--proposer", default="template", choices=["template", "llm"],

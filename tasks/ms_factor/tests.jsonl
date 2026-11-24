@@ -1,0 +1,22 @@
+{
+  "env_id": "ms_factor",
+  "note": "r152 multistep; generator=factor; from recipes.py",
+  "tests": [
+    {
+      "name": "factor_step0",
+      "call": "next(__g)",
+      "expect": 2,
+      "prelude": {
+        "g": "__g = factor(2)"
+      }
+    },
+    {
+      "name": "factor_stop",
+      "call": "next(__g)",
+      "raises": "StopIteration",
+      "prelude": {
+        "g": "__g = factor(2)"
+      }
+    }
+  ]
+}

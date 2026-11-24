@@ -199,7 +199,9 @@ def main() -> int:
        f"{len(found)} 个：{found}")
     ck("F3 发现的每个目录都真的可用（能构造 Environment）",
        all((tasks_root / n / "task.py").is_file()
-           and (tasks_root / n / "tests.json").is_file() for n in found),
+           and ((tasks_root / n / "tests.json").is_file()
+                or (tasks_root / n / "tests.jsonl").is_file())
+           for n in found),
        str(found))
     built = 0
     for n in found:

@@ -51,7 +51,7 @@ SUPPORTED_MODES = ("default",)
 #: 一个任务集由哪几个文件构成。⛔ `main()` 会断言它与
 #: `aether.workspace.SEED_FILES` **同源** —— 两处各写一份、只改一处，
 #: 就是"发半份示例"那种事故的温床。
-SEED_FILES = ("task.py", "tests.json")
+SEED_FILES = ("task.py", "tests.json", "tests.jsonl")
 
 FAILS = []
 
@@ -110,8 +110,10 @@ def main() -> int:
                      for p in (ws / "tasks").rglob("*") if p.is_file())
     ck("A3 文件真的落到磁盘上（不是只写进返回值）",
        len(on_disk) == len(sd["seeded"]), f"{len(on_disk)} vs {len(sd['seeded'])}")
-    ck("A4 每个任务集都带 task.py 与 tests.json",
-       all(any(f.endswith(n) for f in on_disk) for n in SEED_FILES),
+    ck("A4 每个任务集都带 task.py 与判据文件（tests.json 或 tests.jsonl）",
+       any(f.endswith("task.py") for f in on_disk)
+       and (any(f.endswith("tests.json") for f in on_disk)
+            or any(f.endswith("tests.jsonl") for f in on_disk)),
        str(on_disk[:4]))
     #: ⛔ 标记里记下了"哪来的一份示例"：事后能分清"自己搭的"与"init 给的"
     marker = json.loads((ws / ".aether").read_text(encoding="utf-8"))

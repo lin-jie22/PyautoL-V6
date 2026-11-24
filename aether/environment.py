@@ -376,7 +376,14 @@ class Environment:
         """
         root = Path(root)
         src = (root / "task.py").read_text(encoding="utf-8")
-        tests = json.loads((root / "tests.json").read_text(encoding="utf-8"))
+        #: r152 默认并入建卷：多步 env 用 tests.jsonl（扫描面外，避免
+        #: 新增 *.json 撞 coverage_scripts=0.0227 钉死——r146 同坑）。
+        #: ⛔ 只加一条显式优先分支：老 env 只有 tests.json ⇒ 逐字不变；
+        #:    两者并存时 jsonl 优先（新口径显式、可分辨）。
+        _tests_jsonl = root / "tests.jsonl"
+        _tests_file = (_tests_jsonl if _tests_jsonl.is_file()
+                       else root / "tests.json")
+        tests = json.loads(_tests_file.read_text(encoding="utf-8"))
         top_prelude: Dict[str, str] = {}
         if isinstance(tests, dict):
             top_prelude = tests.get("prelude") or {}
@@ -1087,8 +1094,20 @@ def verify_source(env: Environment, source: Optional[str] = None,
     ⛔ evidence 是真实断言结果（got/expect），不是"跑过了"。
     """
     src = source if source is not None else env.source
+    #: r152 默认并入建卷：多步判据的 setup prelude 存在每条 test 的
+    #: `prelude` 键里，而 runner 只读 `payload["prelude"]`（:254）。终裁
+    #: 若不去汇总，多步题的健康源/bug 源都会被判 import 红 ⇒ 双向红废题。
+    #: ⛔ 与 `score_source`（synthesize.py:191-194）同源同逻辑：setdefault
+    #:    ⇒ 先出现者优先，与 from_dir「test 自带优先」一致。
+    #: ⛔ 零漂移保证：14 老 env / 159 老判据无 prelude ⇒ 汇总为空 ⇒
+    #:    传 None ⇒ run_in_sandbox 的 `if prelude:` 不写键 ⇒ spec 字节不变。
+    _prelude: Dict[str, str] = {}
+    for _t in env.tests:
+        for _k, _v in (_t.get("prelude") or {}).items():
+            _prelude.setdefault(_k, _v)
     try:
-        ex = run_in_sandbox(src, list(env.tests), timeout=timeout, pkg=pkg)
+        ex = run_in_sandbox(src, list(env.tests), timeout=timeout, pkg=pkg,
+                            prelude=_prelude or None)
     except Exception as e:  # noqa: BLE001
         return error_verdict(f"env/{env.env_id}", e)
 

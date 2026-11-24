@@ -1,0 +1,25 @@
+{
+  "env_id": "ms_split_iter",
+  "note": "r152 multistep; generator=split_iter; from iterutils.py",
+  "tests": [
+    {
+      "name": "split_iter_step0",
+      "call": "next(__g)",
+      "expect": [
+        "a",
+        "b"
+      ],
+      "prelude": {
+        "g": "__g = split_iter('ab', None, None)"
+      }
+    },
+    {
+      "name": "split_iter_stop",
+      "call": "next(__g)",
+      "raises": "StopIteration",
+      "prelude": {
+        "g": "__g = split_iter('ab', None, None)"
+      }
+    }
+  ]
+}

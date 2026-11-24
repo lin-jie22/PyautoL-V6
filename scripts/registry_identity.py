@@ -51,6 +51,11 @@ ENV_LEGAL_HASHES = frozenset({
     "eac8afd54b90dd8147308697f0f555452f1ceb0d2dbf5eec4e0eb7cfe4a0fa14",  # L1 后
     # r147 消费链：from_dir 顶层 prelude 下沉进 test（只加键、老 env 零漂移）。
     "2a3801acad3fe60d14075e98946d5e64f924afff6118214aa794a110d471ab8d",
+    # r152 默认并入建卷：verify_source 汇总 test 级 prelude 传 runner
+    #（无 prelude 老判据 spec 字节不变；14 env verdict 逐条对拍零漂移）。
+    "84179cb52e4d44c065ea0748b31d7ffb53ac81fa5bff211b2afe617c1cb21657",
+    # r152 from_dir 兼容 tests.jsonl（多步 env，老 env 零漂移）。
+    "feeae6228ffb77dde37e172c555d5a2d44e2de57fd74bcc2d3a1610509e754b8",
 })
 ENV_CANONICAL = "eac8afd54b90dd8147308697f0f555452f1ceb0d2dbf5eec4e0eb7cfe4a0fa14"
 

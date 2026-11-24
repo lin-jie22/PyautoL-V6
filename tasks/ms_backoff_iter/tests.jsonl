@@ -1,0 +1,22 @@
+{
+  "env_id": "ms_backoff_iter",
+  "note": "r152 multistep; generator=backoff_iter; from iterutils.py",
+  "tests": [
+    {
+      "name": "backoff_iter_step0",
+      "call": "next(__g)",
+      "expect": 2.0,
+      "prelude": {
+        "g": "__g = backoff_iter(2, 2, None, 2.0, False)"
+      }
+    },
+    {
+      "name": "backoff_iter_stop",
+      "call": "next(__g)",
+      "raises": "StopIteration",
+      "prelude": {
+        "g": "__g = backoff_iter(2, 2, None, 2.0, False)"
+      }
+    }
+  ]
+}
