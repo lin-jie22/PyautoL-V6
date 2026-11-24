@@ -153,6 +153,62 @@ def main():
        f"generators={stats.get('generators',0)} guessable={stats.get('guessable',0)}")
     print(f"      真实读数：{dict(stats)}（guessable=0 是诚实边界，不报自动产出收益）")
 
+    print("G 组：r150 扩猜参来源（新旧分轨 + 事故版反证）")
+    from aether.multistep_worldgen import expanded_args
+
+    g_num = "def step(n):\n    x = n + 1\n    yield x\n"
+    g_it = "def emit(xs):\n    for x in xs:\n        yield x\n"
+    rn_new, rn_old = build_multistep(g_num), build_multistep(g_num, expanded=False)
+    ck("G1 numeric 用途推断：新通道产出、老通道 0",
+       rn_new["n_built"] == 1 and rn_old["n_built"] == 0,
+       f"new={rn_new['n_built']} old={rn_old['n_built']}")
+    e_num = rn_new["envs"][0]
+    ck("G2 猜值 + 来源逐参可追溯（结论从哪来可回答）",
+       e_num["meta"]["args"] == [2]
+       and e_num["meta"]["arg_source"] == ["use:numeric"],
+       str(e_num["meta"]))
+    ri_new = build_multistep(g_it)
+    ck("G3 iterable 用途推断产出 str 常量",
+       ri_new["n_built"] == 1
+       and ri_new["envs"][0]["meta"]["args"] == ["ab"]
+       and ri_new["envs"][0]["meta"]["arg_source"] == ["use:iterable"],
+       str(ri_new["envs"][0]["meta"]) if ri_new["n_built"] else str(ri_new))
+
+    bad_callable = "def bad(func):\n    yield func(1)\n"
+    got_c = expanded_args(_generator_functions(bad_callable)[0])
+    ck("G4 事故版 callable 参数拒收（硬编码 oracle，不造假判据）",
+       got_c == (None, ["use:callable"]), str(got_c))
+    bad_unknown = "def bad(x):\n    yield str(x)\n"
+    got_u = expanded_args(_generator_functions(bad_unknown)[0])
+    ck("G5 事故版 unknown 用途拒收（无证据不硬猜）",
+       got_u == (None, ["use:unknown"]), str(got_u))
+    got_v = expanded_args(_generator_functions("def g(*xs):\n    yield 1\n")[0])
+    ck("G6 可变参数仍拒收（扩来源不放宽旧 fail-closed）",
+       got_v == (None, ["special_args"]), str(got_v))
+
+    a_new, a_old = build_multistep(HEALTHY), build_multistep(HEALTHY, expanded=False)
+    ck("G7 老判据形态零漂移（带注解源新旧 tests/prelude 逐字相等）",
+       a_new["envs"][0]["tests"] == a_old["envs"][0]["tests"]
+       and a_new["envs"][0]["prelude"] == a_old["envs"][0]["prelude"])
+
+    real_new = real_old = 0
+    if real.exists():
+        for root in (real / "boltons" / "boltons", real / "more-itertools"):
+            if not root.exists():
+                continue
+            for p in root.rglob("*.py"):
+                try:
+                    src_r = p.read_text(encoding="utf-8")
+                except Exception:
+                    continue
+                real_new += build_multistep(src_r)["n_built"]
+                real_old += build_multistep(src_r, expanded=False)["n_built"]
+    ck("G8 真实 repo 新旧两本账分开报（新>0、老=0）",
+       real_new > 0 and real_old == 0, f"new={real_new} old={real_old}")
+    # 硬编码保守上界（原型实测 11），防「扩来源」误放成大面积假判据
+    ck("G9 新产出受保守上界约束（1..20）", 1 <= real_new <= 20, f"new={real_new}")
+    print(f"      真实读数：新口径 built={real_new} / 老口径 built={real_old}（不混账）")
+
     n_pass = sum(1 for _, ok, _ in CHECKS if ok)
     n_fail = len(CHECKS) - n_pass
     print(f"\n合计 {n_pass}/{len(CHECKS)} pass, {n_fail} fail")
