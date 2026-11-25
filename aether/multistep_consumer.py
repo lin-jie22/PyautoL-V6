@@ -119,9 +119,16 @@ def synthesize_multistep_tasks(env: Environment, *, max_n: int = 8,
         if tail_name not in bad:
             n_not_tail += 1
             continue
+        #: ⛔ r155：形态名写进任务元数据（不是难度标注）——它是 CLI 注入
+        #:    判别轴的**唯一来源**，候选/reward 都碰不到（第 0 条）。
+        #:    ⛔ 老 `stateful` 的 task_id 逐字不变（`s{i}`）；新形态另起
+        #:    `op{i}` 前缀，避免同一 env 上两形态撞 id（H1 不重叠闸）。
+        _kind = tuple(kinds)[0] if len(tuple(kinds)) == 1 else "mixed"
+        _tag = "s" if _kind == "stateful" else "op"
         tasks.append({
-            "task_id": f"ms::{env.env_id}::s{i}",
+            "task_id": f"ms::{env.env_id}::{_tag}{i}",
             "env_id": env.env_id,
+            "kind": _kind,
             "broken_source": bug_src,
             "desc": desc,
             "fail_to_pass": bad,

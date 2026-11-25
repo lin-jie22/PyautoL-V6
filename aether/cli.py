@@ -667,6 +667,7 @@ def _verify_fixed(env, broken_src, fixed_src, timeout: float = 10.0):
 
 
 def cmd_evolve(args: argparse.Namespace) -> int:
+    from types import SimpleNamespace
     from .environment import (DEFAULT_MUTATION_KINDS, Environment,
                               synthesize_tasks)
     from .evolution import (EvolutionConfig, EvolutionLoop, RunBudget,
@@ -674,9 +675,38 @@ def cmd_evolve(args: argparse.Namespace) -> int:
     from .generalization import GeneralizationGate, make_heldout
     from .genome import Harness
     from .ledger import Ledger
+    from .multistep_consumer import synthesize_multistep_tasks
     from .nongression import Baseline, FrozenTask, NonRegressionGate
     from .providers import TemplateProposer
     from .store import Store
+
+    #: r154 状态机实验口径（默认关闭）：显式 `--stateful-eval on` 才启用。
+    #: ⛔ 不碰 DEFAULT_MUTATION_KINDS / _Mutator.which / environment.py：
+    #:    状态机算子是独立命名空间（stateful_mutator.py），复用现成的
+    #:    synthesize_multistep_tasks 造 F2P ⇒ 老 71 次账本、which 编号、
+    #:    environment.py hash 全部零漂移（新实验口径，另起账本）。
+    _stateful = str(getattr(args, "stateful_eval", "off") or "off") == "on"
+    #: r155 form 轴：默认逐字沿用难度轴，只有显式 --gate-axis form 才生效。
+    _gate_axis = str(getattr(args, "gate_axis", "difficulty") or "difficulty")
+    _form_axis = _gate_axis == "form"
+    if _form_axis and not _stateful:
+        raise SystemExit("--gate-axis form 需要 --stateful-eval on（形态标签"
+                         "来自状态机任务元数据；默认口径不许被隐式改写）")
+
+    def _stateful_src_tasks(env: Environment, max_n: int,
+                            timeout: float = 10.0,
+                            kinds: tuple = ("stateful",)) -> list:
+        """状态机算子造的 F2P 任务（TaskInstance-like，只读字段）。"""
+        rep = synthesize_multistep_tasks(env, max_n=max_n, timeout=timeout,
+                                         kinds=kinds)
+        return [SimpleNamespace(task_id=t["task_id"],
+                                broken_source=t["broken_source"],
+                                desc=t.get("desc", ""),
+                                kind=t.get("kind", "stateful"))
+                for t in rep["tasks"]]
+
+    def _env_list(raw: str) -> tuple:
+        return tuple(x.strip() for x in str(raw or "").split(",") if x.strip())
 
     p = _paths(Path(args.root))
     #: ⛔⛔ **世界规模是效用第一的实验变量**（r47）。默认四个 ⇒ 与历史同口径；
@@ -703,6 +733,36 @@ def cmd_evolve(args: argparse.Namespace) -> int:
                          f"；可用 {sorted(discover_envs(p['tasks_root']))}")
     envs = {name: Environment.from_dir(p["tasks_root"] / name)
             for name in names}
+    #: r155 form 轴的多 env 池：标签按**bug 形态**（task.kind）分层，
+    #: env 名只用于 H1/H2「develop 与 held-out 不重叠」校验，不做层键
+    #: —— 否则 dev/ho 的层键永不重合，同层对照全落 undecidable。
+    _dev_pool = _env_list(getattr(args, "stateful_dev_envs", ""))
+    _ho_pool = _env_list(getattr(args, "stateful_ho_envs", ""))
+    if _form_axis:
+        _bad = sorted((set(_dev_pool) | set(_ho_pool)) - set(envs))
+        if not _dev_pool or not _ho_pool or _bad:
+            raise SystemExit("--gate-axis form 需要 --stateful-dev-envs / "
+                             "--stateful-ho-envs 非空且都在 --envs 内"
+                             f"（未知：{_bad}）")
+        if set(_dev_pool) & set(_ho_pool):
+            raise SystemExit("form 轴的 dev/held-out 池不能共用 env"
+                             "（H1 泛化闸会自我取消）")
+
+    def _stateful_form_tasks(pool: tuple, max_n: int) -> list:
+        """form 轴考卷：每个 env 取两种形态各若干条，标签只取 `task.kind`。"""
+        out: list = []
+        for nm in pool:
+            for kind, label in (("stateful", "term_loss"),
+                                ("stateful_op", "op_flip")):
+                # ⛔ 算子翻转的点位比终止丢失多一个量级，采样上限必须放大，
+                #    否则 `which` 还没走到有效点位就停了（"没测"≠"没有"）。
+                ts = _stateful_src_tasks(envs[nm], max_n=max_n,
+                                         kinds=(kind,))
+                for t in ts:
+                    t.form = label          # 候选/reward 碰不到的元数据标签
+                    out.append(t)
+        return out
+
     dev_name = args.dev_env
     ho_name = args.heldout_env
     if dev_name not in envs or ho_name not in envs:
@@ -892,11 +952,29 @@ def cmd_evolve(args: argparse.Namespace) -> int:
     #: ⛔ held-out 补采样记录。没有它，"泛化闸判 inconclusive"和
     #:    "held-out 采样不够"在输出里长得一模一样。
     grow_ho_report: Dict[str, Any] = {}
+    #: r155：form 轴的层标签（由任务元数据生成，只有 CLI 能写）。
+    _ho_strata: Dict[str, str] = {}
+    _dev_strata: Dict[str, str] = {}
     if args.heldout == "on":
         rep_ho = synthesize_tasks(envs[ho_name], max_n=int(args.max_tasks),
                                   depth=_depth, kinds=_kinds,
                                   require_behavior=_require_behavior,
                                   balanced=_balanced)
+        if _stateful:
+            #: r154：held-out 同样用状态机题，泛化闸才在"同一种 bug"上
+            #:     裁 dev→heldout 是否真泛化（不混单步题）。
+            #: r155：form 轴换成多 env 池 × 两形态；层键=形态，不是 env 名。
+            if _form_axis:
+                _ho_stateful = _stateful_form_tasks(
+                    _ho_pool, max_n=max(256, int(args.max_tasks) * 8))
+                _ho_strata = {t.task_id: t.form for t in _ho_stateful}
+            else:
+                _ho_stateful = _stateful_src_tasks(envs[ho_name],
+                                                   max_n=int(args.max_tasks))
+            rep_ho = SimpleNamespace(
+                tasks=_ho_stateful,
+                to_dict=lambda: {"kind": "stateful", "n": len(_ho_stateful),
+                                 "axis": _gate_axis})
         if rep_ho.tasks:
             def _ho_tasks(src_tasks) -> list:
                 return [FrozenTask(task_id=t.task_id,
@@ -910,6 +988,18 @@ def cmd_evolve(args: argparse.Namespace) -> int:
             # ⛔ held-out 也要有**难度跨度**：全是简单题的话，它会放行
             #    "只会修简单题"的候选。难度由"通用修法能否修好"执行判定。
             diff_report = difficulty_report(envs[ho_name], ho_tasks)
+            if _form_axis:
+                #: ⛔ form 轴下难度标签由"单 env 基线 vs 多 env 题"算出，
+                #:    是**假读数**（xfrange 的题拿 factor 的基线去修）。
+                #:    观测侧统一改成形态标签，避免"缺难度层"的假警报。
+                diff_report = {"env_id": ho_name,
+                               "labels": dict(_ho_strata),
+                               "n_easy": sum(v == "op_flip"
+                                             for v in _ho_strata.values()),
+                               "n_hard": sum(v == "term_loss"
+                                             for v in _ho_strata.values()),
+                               "spread": len(set(_ho_strata.values())) >= 2,
+                               "note": "r155 form 轴：层键为 bug 形态"}
             ho_levels = set(diff_report["labels"].values())
             if not diff_report["spread"]:
                 # ⛔⛔ 光警告没有出口 ⇒ 泛化闸会把每次放行都降级成
@@ -959,7 +1049,23 @@ def cmd_evolve(args: argparse.Namespace) -> int:
                                  require_behavior=_require_behavior,
                                  balanced=_balanced)
     dev_src_tasks = rep_synth.tasks
-    if ho_levels:
+    if _stateful:
+        #: r154：状态机口径——dev 题全部由状态机算子造（终止丢失 bug），
+        #:     只有多步判据能区分。老单步题不混入，保持新口径纯净可比。
+        #: r155：form 轴用多 env 池 × 两形态，标签写进 `_dev_strata`。
+        if _form_axis:
+            dev_src_tasks = _stateful_form_tasks(
+                _dev_pool, max_n=max(256, int(args.max_tasks) * 8))
+            _dev_strata = {t.task_id: t.form for t in dev_src_tasks}
+        else:
+            dev_src_tasks = _stateful_src_tasks(
+                envs[dev_name], max_n=int(args.max_tasks))
+        print(f"ℹ️ [r154 stateful-eval] dev={dev_name} 状态机题 "
+              f"{len(dev_src_tasks)} 条（老单步 {len(rep_synth.tasks)} 条不混入）"
+              + (f" axis={_gate_axis} pools={_dev_pool}/{_ho_pool}"
+                 if _form_axis else ""),
+              file=sys.stderr)
+    if ho_levels and not _stateful:
         g = grow_for_difficulty(
             envs[dev_name], lambda n: synthesize_tasks(
                 envs[dev_name], max_n=n, depth=_depth, kinds=_kinds,
@@ -1013,6 +1119,17 @@ def cmd_evolve(args: argparse.Namespace) -> int:
     # ⛔ 发展集也要有难度标签：泛化闸要靠它做**同层对照**。
     dev_diff = difficulty_report(envs[dev_name], dev)
     dev_difficulty = dev_diff["labels"]
+    if _form_axis:
+        #: ⛔ form 轴下 evolution 的"同层对照"必须用形态标签，
+        #:    不能用 env 名或 hard/easy（层键要与 held-out 对齐）。
+        dev_difficulty = dict(_dev_strata)
+        dev_diff = {"env_id": dev_name, "labels": dict(_dev_strata),
+                    "n_easy": sum(v == "op_flip"
+                                  for v in _dev_strata.values()),
+                    "n_hard": sum(v == "term_loss"
+                                  for v in _dev_strata.values()),
+                    "spread": len(set(_dev_strata.values())) >= 2,
+                    "note": "r155 form 轴：层键为 bug 形态"}
     if not dev_diff["spread"]:
         print(f"⚠️ 发展集只有单一难度（easy {dev_diff['n_easy']}"
               f" / hard {dev_diff['n_hard']}）⇒ 泛化闸拿不到同层对照",
@@ -1058,7 +1175,8 @@ def cmd_evolve(args: argparse.Namespace) -> int:
 
         heldout = GeneralizationGate(
             make_heldout(ho_name, ho_tasks,
-                         difficulty=diff_report["labels"]),
+                         difficulty=diff_report["labels"],
+                         axis=_gate_axis, strata=_ho_strata),
             dev_task_ids=[t.task_id for t in dev],
             heldout_floor=float(args.heldout_floor),
             base_at_ceiling=1.0,
@@ -1096,6 +1214,15 @@ def cmd_evolve(args: argparse.Namespace) -> int:
         pool = {k: v for k, v in pool.items() if not k.startswith("patch:")}
     elif args.capsules == "narrow":
         pool = {f"patch:{dev_name}": pool[f"patch:{dev_name}"]}
+    if _stateful:
+        #: r154：把 synth 修复算子插到 pool **首位**。⛔ 必须 OrderedDict 式
+        #:     前插（Python dict 保序）——group_size=3 只提前 3 个"未在路由链
+        #:     上"的技能，排第 7 会永远轮不到（§10.2①实测）。老 6 个逐字保留。
+        pool = {"synth_operators":
+                "r154 状态机修复：用判据反馈搜补丁（gen-return 恢复终止）",
+                **pool}
+        print("ℹ️ [r154 stateful-eval] pool 首位注入 synth_operators"
+              "（提名预算内可上场）", file=sys.stderr)
     # ⛔ 路由键用**任务类别**而不是环境名：按环境名路由本身就是一种定点化，
     #    换环境就失效。泛化与否在路由层就已经是结构选择了。
     template = TemplateProposer(skills=pool, route_key=TASK_CLASS)
@@ -1437,6 +1564,12 @@ def cmd_evolve(args: argparse.Namespace) -> int:
         "llm": dict(_llm_desc),
         "heldout_env": args.heldout_env, "heldout": args.heldout,
         "heldout_floor": args.heldout_floor,
+        #: ⛔ r155：判别轴 + 双端 env 池都换"考卷怎么分层"，必须进账本：
+        #:    默认 difficulty/空池 ⇒ 与 71 次历史逐字可比。
+        "gate_axis": _gate_axis,
+        "stateful_dev_envs": list(_dev_pool),
+        "stateful_ho_envs": list(_ho_pool),
+        "stateful_eval": bool(_stateful),
         #: ⛔ 采样口径必须进账本（r51）：同样的 `max_n` 下，顺序与均衡能差
         #:    37% 的题量与 11 倍的维度覆盖 ⇒ 不记就读不出"换的是口径还是
         #:    换的是世界"（与 `n_envs` 同族：世界规模也是实验变量）。
@@ -2842,6 +2975,24 @@ def build_parser() -> argparse.ArgumentParser:
                         "回归套件（消费链进主流程）。off ⇒ 完全复现老四 env "
                         "口径（历史账本/基线可比）。⛔ verify_source 对无 "
                         "prelude 老判据零漂移，off 与改动前逐字同口径")
+    e.add_argument("--stateful-eval", default="off", choices=["on", "off"],
+                   help="⛔ r154 新实验口径（默认 off，历史账本零漂移）："
+                        "on ⇒ dev/heldout 题用状态机算子造（终止丢失 bug，"
+                        "只有多步判据能区分）+ pool 首位注入 synth_operators。"
+                        "须配合 --dev-env / --heldout-env 指向两个 ms_* env。"
+                        "off ⇒ 逐字复现老口径")
+    e.add_argument("--gate-axis", default="difficulty",
+                   choices=["difficulty", "form"],
+                   help="⛔ r155 新实验口径（默认 difficulty，历史账本零漂移）："
+                        "form ⇒ 泛化闸按状态机 bug 形态（op_flip/term_loss）"
+                        "分层；标签由 CLI 从任务元数据注入，候选不可写。"
+                        "须配合 --stateful-eval on 与两个多 env 池参数")
+    e.add_argument("--stateful-dev-envs", default="",
+                   help="r155：form 轴的发展池（逗号分隔的 ms_* env）；"
+                        "与 --stateful-ho-envs 必须非空且互不重叠")
+    e.add_argument("--stateful-ho-envs", default="",
+                   help="r155：form 轴的 held-out 池（逗号分隔的 ms_* env）；"
+                        "标签来自 bug 形态而非 env 名（dev/ho 层键要能对照）")
     e.add_argument("--heldout", default="on", choices=["on", "off"],
                    help="off ⇒ 关闭泛化闸（用于对照：过拟合候选会被提交）")
     e.add_argument("--proposer", default="template", choices=["template", "llm"],

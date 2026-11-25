@@ -170,9 +170,58 @@ def main() -> int:
     from aether.agent import KNOWN_STRATEGIES
     ck("H1 策略名被认（`_apply_one` 认得）", "synth_operators" in KNOWN_STRATEGIES)
     cli_txt = (ROOT / "aether" / "cli.py").read_text(encoding="utf-8")
-    ck("H2 ⛔⛔ 生产 cli.py 的技能池里**没有**它 ⇒ 默认不提名",
-       "synth_operators" not in cli_txt,
-       "（若出现在此处，说明它已默认上场，需重新评估代价）")
+
+    # r154：H2 语义精确化。旧版 `"synth_operators" not in cli_txt` 是整文件
+    # 子串检测——r154 把它合法地放进 `if _stateful:` 显式开关分支（默认 off
+    # 不触发），子串断言因此假红。新的"默认不上场"语义 = 两条可分离子条件：
+    #   (a) 默认 pool 字典（含 fix_control_flow 的那个）不含 synth_operators
+    #   (b) --stateful-eval 参数默认值为 off
+    # 用 AST 断言行为，不断言注释；两个事故版反证各自有牙（契约⑥）。
+    def _h2_default_off(src):
+        import ast as _ast
+        tree = _ast.parse(src)
+        # (a) 默认 pool：第一个含 fix_control_flow 的 pool 字典赋值
+        default_keys = []
+        for node in _ast.walk(tree):
+            if isinstance(node, _ast.Assign) and isinstance(node.value, _ast.Dict):
+                for tgt in node.targets:
+                    if isinstance(tgt, _ast.Name) and tgt.id == "pool":
+                        keys = [k.value for k in node.value.keys
+                                if isinstance(k, _ast.Constant)
+                                and isinstance(k.value, str)]
+                        if "fix_control_flow" in keys:
+                            default_keys = keys
+        a_ok = bool(default_keys) and "synth_operators" not in default_keys
+        # (b) --stateful-eval 默认 off
+        b_ok = False
+        for node in _ast.walk(tree):
+            if (isinstance(node, _ast.Call)
+                    and isinstance(node.func, _ast.Attribute)
+                    and node.func.attr == "add_argument"
+                    and node.args
+                    and isinstance(node.args[0], _ast.Constant)
+                    and node.args[0].value == "--stateful-eval"):
+                for kw in node.keywords:
+                    if (kw.arg == "default" and isinstance(kw.value, _ast.Constant)
+                            and kw.value.value == "off"):
+                        b_ok = True
+        return a_ok, b_ok
+
+    _ha, _hb = _h2_default_off(cli_txt)
+    ck("H2 ⛔⛔ 默认口径不提名 synth（默认 pool 不含 + --stateful-eval 默认 off）",
+       _ha and _hb, f"a_ok(默认pool不含)={_ha} b_ok(默认off)={_hb}")
+    # 反证 a：默认 pool 直接含 synth（无开关保护）⇒ a 转红、b 仍绿
+    _xa, _xb = _h2_default_off(
+        'pool = {"fix_control_flow": "x", "synth_operators": "x"}\n'
+        'p.add_argument("--stateful-eval", default="off", choices=["on", "off"])')
+    ck("H2-反证a 默认 pool 含 synth ⇒ a 转红、b 仍绿（非空断言）",
+       _xa is False and _xb is True, f"a={_xa} b={_xb}")
+    # 反证 b：--stateful-eval 默认 on（默认上场）⇒ b 转红、a 仍绿
+    _ya, _yb = _h2_default_off(
+        'pool = {"fix_control_flow": "x"}\n'
+        'p.add_argument("--stateful-eval", default="on", choices=["on", "off"])')
+    ck("H2-反证b --stateful-eval 默认 on ⇒ b 转红、a 仍绿（非空断言）",
+       _ya is True and _yb is False, f"a={_ya} b={_yb}")
 
     print("=" * 74)
     if FAILS:

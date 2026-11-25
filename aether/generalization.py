@@ -55,6 +55,12 @@ VERDICTS = ("generalize", "overfit", "partial", "no_gain", "inconclusive",
 #:    这个读数会被"环境专属的定点修法"灌水。
 PASS_VERDICTS = ("generalize", "removal_safe", "scoped")
 
+#: r155：轴名与层标签都是**封闭词表**（与 VERDICTS 同款纪律）。
+#: ⛔ 不接受调用方/候选自造标签：否则被测者能改标准（第 0 条）。
+#:    `form` 的两层来自任务元数据 `task.kind`，由 CLI 从算子名映射。
+AXES = ("difficulty", "form")
+FORM_LEVELS = ("term_loss", "op_flip")
+
 
 #: 定点技能的前缀 = 技能层前缀 + `patch:`（真实键名，**单冒号**）。
 #: `patch::x` 是死名（`agent.is_known_strategy` 判 False），不在此列。
@@ -169,6 +175,13 @@ class HeldOutSuite:
     #: task_id → 难度（easy/hard）。空 ⇒ 不分层（行为与早期版本一致）。
     #: 见 aether/repair.py：难度由"通用修法能否修好"**执行判定**，不靠标注。
     difficulty: Tuple[Tuple[str, str], ...] = ()
+    #: r155：**可选判别轴**。空 `strata` ⇒ 逐字沿用 `difficulty`（历史口径）；
+    #: 非空 ⇒ 分层/判别力/同层对照全部改读 `strata`（例如按 bug 形态分层）。
+    #: ⛔⛔ 标签必须由**调用方（CLI）从任务元数据**注入，不能由候选、
+    #:    reward 或被测对象写 — 否则被测者改写标准（第 0 条禁）。
+    #:    默认 `difficulty` 保证 71 次历史账本与新轴互不混淆。
+    axis: str = "difficulty"
+    strata: Tuple[Tuple[str, str], ...] = ()
 
     @property
     def task_ids(self) -> Tuple[str, ...]:
@@ -181,6 +194,20 @@ class HeldOutSuite:
     @property
     def difficulty_map(self) -> Dict[str, str]:
         return dict(self.difficulty)
+
+    # ── r155：活动轴（无 strata ⇒ 与 difficulty 逐字同口径）────────
+    @property
+    def axis_map(self) -> Dict[str, str]:
+        return dict(self.strata) if self.strata else self.difficulty_map
+
+    @property
+    def axis_levels(self) -> Tuple[str, ...]:
+        src = self.strata if self.strata else self.difficulty
+        return tuple(sorted({v for _k, v in src}))
+
+    def ids_of_axis(self, level: str) -> Tuple[str, ...]:
+        d = self.axis_map
+        return tuple(t.task_id for t in self.tasks if d.get(t.task_id) == level)
 
     def ids_of(self, level: str) -> Tuple[str, ...]:
         d = self.difficulty_map
@@ -215,6 +242,11 @@ class HeldOutSuite:
            字段，看起来像做过分层裁决。也就是说放行结论依赖的是
            **采样量**，不是候选行为。
         """
+        #: ⛔ r155：新轴同样守三态 —— 无标签 None（未测，不拦）/ 有标签单层
+        #:    False（有证据的判别力不足，拦）/ 多层 True（可放行）。
+        #:    不复用 `spread`（它只看 difficulty，默认口径才用它）。
+        if self.strata:
+            return len({v for _k, v in self.strata}) >= 2
         if not self.difficulty:
             return None
         return self.spread
@@ -241,6 +273,10 @@ class ProbeResult:
     #: ⛔ False 出现在一个 `generalize` 裁决里 ⇒ 那个放行**不可信**，
     #:   必须是 bug。观测侧要能一眼看见，不能只看 verdict。
     discriminative: Optional[bool] = None
+    #: r155：这次裁决用的是哪条轴（`difficulty` / 自定义）。
+    #: ⛔ 判据用到的量必须结构化可观测：同一裁决里 `discriminative` 与
+    #:    `by_difficulty` 必须能解释为同一条轴，否则读数张冠李戴。
+    axis: str = "difficulty"
     #: ⛔⛔ **每层还剩几条能涨**（r53）。此前它只活在 `reason` 的文案里
     #:    （「easy(可提升空间 0 条)」）⇒ 观测侧要拿它做趋势/告警，只能去
     #:    正则解析一句给人看的话 —— 改一次措辞，所有下游读数同时失真。
@@ -278,6 +314,7 @@ class ProbeResult:
     def to_dict(self) -> Dict[str, Any]:
         return {"verdict": self.verdict,
                 "discriminative": self.discriminative,
+                "axis": self.axis,
                 "dev_gain": round(self.dev_gain, 4),
                 "heldout_gain": round(self.heldout_gain, 4),
                 "base_heldout": round(self.base_heldout, 4),
@@ -320,6 +357,17 @@ class GeneralizationGate:
                 f"held-out 与发展集重叠 {overlap[:5]} ⇒ 它就不再是 held-out，"
                 f"泛化闸会自我取消")
         self.suite = suite
+        # r155：轴与层标签都是封闭词表。自造标签 ⇒ 被测者可改写标准
+        # （第 0 条）⇒ 构造期拒绝，不靠自觉。
+        if suite.axis not in AXES:
+            raise ValueError(f"未知判别轴 {suite.axis!r}，只允许 {AXES}")
+        if suite.axis == "form":
+            unknown = sorted({str(v) for _k, v in suite.strata}
+                             - set(FORM_LEVELS))
+            if unknown:
+                raise ValueError(
+                    f"form 轴出现未知层标签 {unknown}（只允许 {FORM_LEVELS}）；"
+                    f"层标签只能来自任务元数据的算子名，不能被候选写入")
         self.dev_task_ids = frozenset(dev_ids)
         #: held-out 增益必须**严格超过**这个值（等于即判 overfit）。
         #: 默认 0 ⇒ 必须在 held-out 上真的有正向增益，光"没退化"不算。
@@ -423,15 +471,15 @@ class GeneralizationGate:
         ⛔ 总体增益会**掩盖**"只在简单题上泛化"：easy 涨、hard 不动，
         平均下来仍然是正的。分层之后这种候选会被判 `partial`。
         """
-        d = self.suite.difficulty_map
+        d = self.suite.axis_map
         if not d:
             return {}
         ids = self.suite.task_ids
         base_by_id = {tid: v.reward for tid, v in zip(ids, base_vs)}
         cand_by_id = {tid: v.reward for tid, v in zip(ids, cand_vs)}
         out: Dict[str, float] = {}
-        for level in self.suite.levels:
-            sel = self.suite.ids_of(level)
+        for level in self.suite.axis_levels:
+            sel = self.suite.ids_of_axis(level)
             if not sel:
                 continue
             b = sum(base_by_id.get(t, 0.0) for t in sel) / len(sel)
@@ -450,9 +498,9 @@ class GeneralizationGate:
         _mean, vs = self.evaluate(h, runner)
         by_id = {tid: v.reward for tid, v in zip(self.suite.task_ids, vs)}
         return {
-            lv: sum(1 for t in self.suite.ids_of(lv)
+            lv: sum(1 for t in self.suite.ids_of_axis(lv)
                     if by_id.get(t, 0.0) < 1.0)
-            for lv in self.suite.levels}
+            for lv in self.suite.axis_levels}
 
     def ensure_headroom(self, h: Harness, runner: Runner,
                         min_headroom: Optional[int] = None,
@@ -655,6 +703,7 @@ class GeneralizationGate:
             by_difficulty=res.by_difficulty,
             dev_by_difficulty=res.dev_by_difficulty,
             out_of_reach=res.out_of_reach, discriminative=False,
+            axis=res.axis,
             #: ⛔ 重建时**从 res 继承**这三个读数：不继承的话，一次"降级"
             #:    就把 headroom/thin/saturated 全抹成空 ⇒ 观测侧看见的
             #:    inconclusive 与放行分支不同形 ⇒ 又一处"只有放行记得填"。
@@ -688,6 +737,9 @@ class GeneralizationGate:
                                 allow_scoped=allow_scoped)
         if res.discriminative is None:
             res.discriminative = self.suite.discriminative
+        #: ⛔ 轴名与三态同源：裁决读出 discriminative/分层增益时必须知道
+        #:    它们现在属于哪条轴（新轴下仍叫 by_difficulty 是历史字段名）。
+        res.axis = self.suite.axis
         return res
 
     def _probe_inner(self, base_h: Harness, cand_h: Harness, runner: Runner,
@@ -737,7 +789,7 @@ class GeneralizationGate:
         base_by_id = {tid: v.reward
                       for tid, v in zip(self.suite.task_ids, base_vs)}
         headroom = {
-            lv: sum(1 for t in self.suite.ids_of(lv)
+            lv: sum(1 for t in self.suite.ids_of_axis(lv)
                     if base_by_id.get(t, 0.0) < 1.0)
             for lv in by_diff}
         #: ⛔ 与 `headroom_of()` 同判据（`reward < 1.0`），不许各写一份。
@@ -1031,6 +1083,7 @@ class GeneralizationGate:
                 n_tasks=self.suite.n_tasks,
                 by_difficulty=self._gain_by_difficulty(base_vs, cand_vs),
                 discriminative=self.suite.discriminative,
+                axis=self.suite.axis,
                 reason=(f"清理后 held-out {ho_gain:+.4f}"
                         f"（{base_ho:.2f}→{cand_ho:.2f}）⇒ 删掉的条目在 "
                         f"held-out 环境里是真被用到的 ⇒ 不提交"))
@@ -1038,6 +1091,7 @@ class GeneralizationGate:
             verdict="removal_safe", heldout_gain=ho_gain,
             base_heldout=base_ho, cand_heldout=cand_ho,
             n_tasks=self.suite.n_tasks,
+            axis=self.suite.axis,
             by_difficulty=self._gain_by_difficulty(base_vs, cand_vs),
             reason=(f"清理后 held-out {ho_gain:+.4f}（{base_ho:.2f}→"
                     f"{cand_ho:.2f}）⇒ 没变差 ⇒ 放行（减负，不要求增益）"))
@@ -1047,8 +1101,14 @@ class GeneralizationGate:
 
 
 def make_heldout(env_id: str, tasks: List[FrozenTask], name: str = "",
-                 difficulty: Optional[Dict[str, str]] = None) -> HeldOutSuite:
-    """便捷构造：给一组冻结任务打上 env_id（可选带上难度标签）。"""
+                 difficulty: Optional[Dict[str, str]] = None,
+                 axis: str = "difficulty",
+                 strata: Optional[Dict[str, str]] = None) -> HeldOutSuite:
+    """便捷构造：给一组冻结任务打上 env_id（可选带上难度/自定义轴标签）。
+
+    ⛔ `axis`/`strata` 都由调用方显式传，默认空 ⇒ 与历史逐字同口径。
+    """
     return HeldOutSuite(
         name=name or f"heldout::{env_id}", tasks=tuple(tasks), env_id=env_id,
-        difficulty=tuple(sorted((difficulty or {}).items())))
+        difficulty=tuple(sorted((difficulty or {}).items())),
+        axis=axis, strata=tuple(sorted((strata or {}).items())))
