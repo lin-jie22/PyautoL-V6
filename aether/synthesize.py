@@ -382,6 +382,45 @@ def synth_candidates(source: str, focus: List[str],
             continue
         if cand and cand != source:
             out.append((f"gen-unroll@{targets[0].lineno}", cand, mode))
+
+    #: r153 状态机终止恢复（上生产）：gen-unroll 把 `while True: yield` 展开
+    #:    成**顺序 yield**——仍多产一个值、不满足多步判据的 `*_stop` 条
+    #:    （该条要第二次 `next()` 抛 StopIteration）。取证实测：8 个真 F2P
+    #:    env 全停 S3_no_gain，哪怕 gen-unroll 候选已产出（/tmp/synth_forensics.json）。
+    #: ⛔ 新候选形态：把该 while 块**替换成 `return`**（恢复健康终止形态）。
+    #:    ⛔ 只加候选、不改老候选：健康源无该形状 ⇒ mut 返回 None ⇒
+    #:       render_patch 返回 unchanged ⇒ 不追加（反证 A 健康源零新增）。
+    #:    ⛔ 与 gen-unroll 并列、不替换它：老判据上 gen-unroll 仍可命中。
+    for sc in scopes:
+        targets = [n for n in ast.walk(sc) if _is_infinite_yield_while(n)]
+        if not targets:
+            continue
+        locs = {_loc(n) for n in targets}
+
+        def _restore(t, _g=None, _locs=locs):
+            changed = False
+            for fn in ast.walk(t):
+                if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    continue
+                newbody = []
+                for s in fn.body:
+                    if _loc(s) in _locs:
+                        ret = ast.Return()
+                        ast.copy_location(ret, s)
+                        newbody.append(ret)
+                        changed = True
+                    else:
+                        newbody.append(s)
+                if changed:
+                    fn.body = newbody
+            return t if changed else None
+
+        try:
+            cand, mode = render_patch(source, source, _restore)
+        except Exception:                                      # noqa: BLE001
+            continue
+        if cand and cand != source:
+            out.append((f"gen-return@{targets[0].lineno}", cand, mode))
     return out
 
 
