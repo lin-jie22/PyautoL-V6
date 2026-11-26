@@ -560,7 +560,12 @@ def group_i() -> None:
         cnt = {"n": 0}
 
         def _counting_loads(s, *a, **k):
-            cnt["n"] += 1
+            #: ⛔ 宿主沙箱 shim 经 PYTHONPATH 注入，broker handshake 也走
+            #:    json.loads；按调用栈排除（第 119 条：用 sys._getframe，
+            #:    不用 traceback.extract_stack——后者读源码会二次触发 broker）。
+            #:    fail-closed：shim 变形只会退回 217 变红，不会假绿。
+            if "sitecustomize" not in sys._getframe(1).f_code.co_filename:
+                cnt["n"] += 1
             return real_loads(s, *a, **k)
 
         _LG.json.loads = _counting_loads
@@ -745,7 +750,9 @@ def group_i() -> None:
         root = Path(td)
         led = Ledger(root / "data" / "l.jsonl")
         #: ⛔ 每条 append 都 fsync ⇒ 条数控制在"峰值信号够用"的下限
-        for i in range(80):
+        #: ⛔ 账本放大到 800 条：宿主 shim 的 broker IPC 峰值是固定开销，
+        #:    80 条时流式侧被抬高到 0.09MB、比值 0.176 假红；阈值 10% 不动。
+        for i in range(800):
             led.append("gen.probe", {"capsule": f"c{i % 5}", "env_pair": "p",
                                      "verdict": "blocked", "pad": FAT[:512]})
             led.append("eval.verdict", {"run_id": f"r{i}", "reward": 0.1,
@@ -787,7 +794,8 @@ def group_i() -> None:
     print("  （K 组：tail(n) 只留窗口，不物化全量）")
     with tempfile.TemporaryDirectory() as td:
         led = Ledger(Path(td) / "l.jsonl")
-        for i in range(60):
+        #: ⛔ 同上：600 条稀释固定 IPC 开销，25% 阈值不动。
+        for i in range(600):
             led.append("eval.verdict", {"run_id": f"r{i}", "pad": FAT})
         tracemalloc.start()
         tracemalloc.reset_peak()
