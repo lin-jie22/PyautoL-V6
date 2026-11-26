@@ -83,6 +83,10 @@ _SYNTH_DESC_MAP = {
     "int+1": "num1",        # 整数常量 ±1（两侧对应同一个 L3 类别）
     "int-1": "num1",
     "binop-flip": "addsub",  # Add ↔ Sub
+    # r159 read-while EOF guard 插入（新建 read 终止语句）。r159 只登记
+    # 类别名、不扩 SYNTH_KINDS 判定语义：eof-guard 是语句 INSERT，
+    # shape_ruler 的 reach 判据本就把 INSERT 记 X，登记仅为让 C2 不低估。
+    "eof-guard": "eofguard",
 }
 SYNTH_KINDS = frozenset(_SYNTH_DESC_MAP.values())
 

@@ -421,6 +421,71 @@ def synth_candidates(source: str, focus: List[str],
             continue
         if cand and cand != source:
             out.append((f"gen-return@{targets[0].lineno}", cand, mode))
+
+    #: r159 真实缺陷修复形态（read-while 非终止，boltons f1034b0 JSONLIterator）：
+    #:    `while <test involving var>: var = obj.read(...)` 若 var 读空（EOF）则
+    #:    条件恒真 ⇒ 无限 read。真 fix 的 F2P 点就是在 read 后插入
+    #:    `if not var: return`（§18 决定性对拍：点1 单点 ok=2/2，点2 无效）。
+    #: ⛔ 判据必须精确：仅当 (a) read 结果的变量名参与 while test，且
+    #:    (b) 循环体内尚无该变量的 `not`-guard 时才插入 —— 否则误伤健康源
+    #:    （原型实测粗糙版会在 reverse_iter_lines 的 3 个无关 read 站点插入）。
+    #: ⛔ 只加候选、不改老候选：健康源同站点已有 guard ⇒ 无 targets ⇒ 零追加。
+    #: ⛔ render_patch 的 fallback 整份重排是格式伪影，不在判据内（AST 层核过）。
+    eof_targets: List[Tuple[ast.AST, ast.AST, str]] = []
+    for sc in scopes:
+        for n in ast.walk(sc):
+            if not isinstance(n, ast.While):
+                continue
+            test_vars = {x.id for x in ast.walk(n.test) if isinstance(x, ast.Name)}
+            for s in n.body:
+                if not (isinstance(s, ast.Assign) and isinstance(s.value, ast.Call)):
+                    continue
+                tgs = [x.id for x in s.targets if isinstance(x, ast.Name)]
+                if not tgs or tgs[0] not in test_vars:
+                    continue
+                var = tgs[0]
+                has_guard = any(
+                    isinstance(q, ast.If)
+                    and isinstance(q.test, ast.UnaryOp)
+                    and isinstance(q.test.op, ast.Not)
+                    and isinstance(q.test.operand, ast.Name)
+                    and q.test.operand.id == var
+                    for q in n.body)
+                if not has_guard:
+                    eof_targets.append((n, s, var))
+    if eof_targets:
+        _eof_locs = {_loc(s) for _w, s, _v in eof_targets}
+
+        def _eof_guard(t, _g=None, _locs=_eof_locs):
+            changed = False
+            for fn in ast.walk(t):
+                for n in ast.walk(fn):
+                    if not isinstance(n, ast.While):
+                        continue
+                    newbody = []
+                    for s in n.body:
+                        newbody.append(s)
+                        if _loc(s) in _locs:
+                            var = next((x.id for x in s.targets
+                                        if isinstance(x, ast.Name)), None)
+                            if var:
+                                guard = ast.If(
+                                    test=ast.UnaryOp(op=ast.Not(), operand=ast.Name(
+                                        id=var, ctx=ast.Load())),
+                                    body=[ast.Return()], orelse=[])
+                                ast.copy_location(guard, s)
+                                newbody.append(guard)
+                                changed = True
+                    if changed:
+                        n.body = newbody
+            return t if changed else None
+
+        try:
+            cand, mode = render_patch(source, source, _eof_guard)
+        except Exception:                                      # noqa: BLE001
+            cand = None
+        if cand and cand != source:
+            out.append((f"eof-guard@{eof_targets[0][0].lineno}", cand, mode))
     return out
 
 
