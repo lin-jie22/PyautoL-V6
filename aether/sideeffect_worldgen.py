@@ -8,11 +8,15 @@ JSONLIterator 在 EOF 无换行时无限 read）**产出序列相同、只在外
 状态上失控**：健康版构造期 read 有界，bug 版无限 read。老形态看不到
 这种差异（§14.2 实测：extract 的 bug/fix 在逐 step + 末步口径下同分）。
 
-本模块提供**平行**的第二形态：有界副作用观察。
+本模块提供**平行**的第二形态：副作用读数观察。
   - 观察面是 `BoundedIO`（注入 prelude 的读次数计数器）；
-  - 判据由「产出断言」+「有界断言」两条组成，缺一不可；
+  - 判据由「产出断言」+「精确读数断言」两条组成，缺一不可；
   - gold（健康读数）由 `probe_bounded()` 在健康源码上**实跑**取得，
     不硬编码、不由候选提供（skill 契约①③：标准不可被被测者改写）。
+  - r157 收紧：读数断言为 `reads == gold`（精确），不是 `reads <= limit`
+    （上界）。上界放过 reads=0 的「跳过读取直接给产出」假绿（真实缺陷
+    f1034b0 的伪修形态）；精确口径要求真读次数与健康源一致。
+    `reads_limit` 退为构造期 fail-closed 与 gold 搜索上界，不参与判定。
 
 ⛔ 边界（诚实）
 ----------------
@@ -135,6 +139,13 @@ def build_sideeffect_tasks(source: str, spec: SideEffectSpec,
         return {"valid": False, "tasks": [], "reason": "probe_failed",
                 "kind": SIDEEFFECT_KIND}
     pl = _prelude(spec)
+    #: r157 收紧：读数断言从「≤ 上界」改为「== 健康源实跑 gold」。
+    #: 上界口径放过了 reads=0 的假绿候选（跳过对齐直接 EOF：产出相同但不读
+    #: 数据），真实缺陷 f1034b0 的伪修 `if rs==1.0`→`!=` 正是这种形态。
+    #: ⛔ gold["reads"] 已在上方由 probe_bounded 在健康源实跑取得，此处只
+    #:    把它写进判据；候选源码拿这组固定判据去判，无途径重算 gold（契约①）。
+    #:    6 组场景实测真修复 reads 随内容/rs 变化而伪修恒为 0（报告 §17）。
+    #:    reads_limit 仍保留作构造期 fail-closed 与 gold 搜索上界，不参与判定。
     tasks = [
         {"task_id": "se::output",
          "kind": SIDEEFFECT_KIND,
@@ -145,7 +156,7 @@ def build_sideeffect_tasks(source: str, spec: SideEffectSpec,
         {"task_id": "se::bounded",
          "kind": SIDEEFFECT_KIND,
          "name": "side_bounded",
-         "call": "__fo.reads <= %d" % spec.reads_limit,
+         "call": "__fo.reads == %d" % gold["reads"],
          "expect": True,
          "prelude": pl},
     ]

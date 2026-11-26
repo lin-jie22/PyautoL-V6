@@ -4,8 +4,10 @@
   1. 健康源 valid=True，gold 来自**实跑**（reads 固定为真实读数，不硬编码）；
   2. 真实缺陷源（boltons f1034b0^ 无限 read）valid=False ⇒ F2P 可判；
   3. 候选不可写判据：改被测源码不能改写 expect / reads_limit / BoundedIO；
-  4. 恒绿反证：把「有界断言」换成 `True` 的事故版必须转红（判据非死代码）；
-  5. 老 producer 逐字零漂移：build_multistep 不含 sideeffect、CLI 不接线。
+  4. 恒绿反证：把「精确读数断言」换成 `True` 的事故版必须转红（非死代码）；
+  5. 老 producer 逐字零漂移：build_multistep 不含 sideeffect、CLI 不接线；
+  6. r157 假绿反证：产出相同但 reads=0 的「跳过读取」源，上界口径放过、
+     精确口径拦住（真实缺陷 f1034b0 的伪修形态）。
 
 ⛔ 本契约不依赖真实 repo：用内存合成源（构造期无限 read）复刻缺陷形态，
    真实 repo 读数写在报告 §15，契约本身离线可回归。
@@ -60,13 +62,13 @@ def main():
     r = build_sideeffect_tasks(HEALTHY, spec, timeout=6)
     ck("A1 健康源 valid=True", r["valid"], str(r))
     ck("A2 kind 独立命名空间", r["kind"] == SIDEEFFECT_KIND == "sideeffect")
-    ck("A3 两条判据（产出+有界）", len(r["tasks"]) == 2
+    ck("A3 两条判据（产出+精确读数）", len(r["tasks"]) == 2
        and [t["name"] for t in r["tasks"]] == ["side_output", "side_bounded"])
     ck("A4 gold.reads 是实跑真值 14（非硬编码）",
        r["gold"]["reads"] == 14, str(r.get("gold")))
-    ck("A5 判据写入 reads_limit 且不可由源码提供",
-       r["tasks"][1]["call"] == "__fo.reads <= 20"
-       and "20" not in HEALTHY)
+    ck("A5 判据写入精确 gold.reads（==14）且不可由源码提供",
+       r["tasks"][1]["call"] == "__fo.reads == 14"
+       and "14" not in HEALTHY, r["tasks"][1]["call"])
     ck("A6 prelude 带唯一观察面",
        all(t["prelude"]["__bounded_io"] == _BOUNDED_IO_SRC
            for t in r["tasks"]))
@@ -78,22 +80,23 @@ def main():
        rb.get("reason") == "probe_failed")
 
     print("C 组：反证——判据不是死代码")
-    # C1: 把有界断言换成恒真事故版 ⇒ 必须能区分（健康源仍绿、bug 源红）
-    bad_spec = SideEffectSpec(setup=SETUP, call=CALL, expect=13, reads_limit=20)
+    # C1: 用 build 实际生成的精确读数断言（不是手写副本）验健康绿 / bug 红
     from aether.synthesize import score_source
+    real_call = r["tasks"][1]["call"]        # "__fo.reads == 14"
+    bad_spec = SideEffectSpec(setup=SETUP, call=CALL, expect=13, reads_limit=20)
     pl = {"__bounded_io": _BOUNDED_IO_SRC, "__side_setup": bad_spec.setup}
     ok_h, bad_h, blown_h = score_source(
-        HEALTHY, [{"name": "b", "call": "__fo.reads <= 20",
+        HEALTHY, [{"name": "b", "call": real_call,
                    "expect": True, "prelude": pl}], timeout=6)
     ok_bug, bad_bug, blown_bug = score_source(
-        UNBOUNDED, [{"name": "b", "call": "__fo.reads <= 20",
+        UNBOUNDED, [{"name": "b", "call": real_call,
                      "expect": True, "prelude": pl}], timeout=6)
-    ck("C1 有界断言在健康源绿", ok_h == 1 and not blown_h, str((ok_h, bad_h, blown_h)))
+    ck("C1 精确读数断言在健康源绿", ok_h == 1 and not blown_h, str((ok_h, bad_h, blown_h)))
     #: ⛔ 事故版在**构造期**抛 BOUNDED_IO_EXHAUSTED ⇒ runner 记为
     #:    import-failed（blown=True）。这也是「红」的一种，且是真实缺陷
     #:    的本来形态（f1034b0^ 实测同样 blown）。不强制 blown=False。
     #: score_source 的 import-failed 用 -1 哨兵（不是 0）⇒ 红 = ok<=0。
-    ck("C2 有界断言在 bug 源红（构造期炸也算红）", ok_bug <= 0,
+    ck("C2 精确读数断言在 bug 源红（构造期炸也算红）", ok_bug <= 0,
        str((ok_bug, bad_bug, blown_bug)))
     # C3: 去掉 BoundedIO 观察面 ⇒ 构造期拒收
     try:
@@ -110,6 +113,34 @@ def main():
     except ValueError:
         c4 = True
     ck("C4 reads_limit=0 ⇒ 构造期拒绝", c4)
+
+    print("E 组：r157 假绿反证——上界放过、精确拦住")
+    #: 假绿形态：产出断言照给（n=13），但构造期**不读数据**（reads=0）。
+    #: 对应真实缺陷 f1034b0 的伪修 `if rs==1.0`→`!=`：跳过对齐直接 EOF，
+    #: 产出都是 []，只靠上界 reads<=100 会放过它。精确口径必须拦住。
+    #: ⛔ 判据只读全部来自上方 A 组在健康源上 build 的 `r["tasks"]`：
+    #:    gold 只生成一次，假绿源拿固定判据判，不能给它重算 gold 的机会。
+    FAKE_GREEN = """import io
+class Target:
+    def __init__(self, reader):
+        self.n = 13
+"""
+    pl_fg = {"__bounded_io": _BOUNDED_IO_SRC, "__side_setup": SETUP}
+    fg_out, _, fg_blown = score_source(
+        FAKE_GREEN, [{"name": "out", "call": CALL, "expect": 13,
+                      "prelude": pl_fg}], timeout=6)
+    fg_upper, _, _ = score_source(
+        FAKE_GREEN, [{"name": "b", "call": "__fo.reads <= 20",
+                      "expect": True, "prelude": pl_fg}], timeout=6)
+    fg_exact, fg_bad, _ = score_source(
+        FAKE_GREEN, [{"name": "b", "call": real_call,
+                      "expect": True, "prelude": pl_fg}], timeout=6)
+    ck("E1 假绿源产出断言绿（上界口径无法从产出区分）",
+       fg_out == 1 and not fg_blown, str((fg_out, fg_blown)))
+    ck("E2 上界口径放过假绿（reads=0<=20 ⇒ 旧口径有洞）",
+       fg_upper == 1, str(fg_upper))
+    ck("E3 精确口径拦住假绿（reads!=gold ⇒ 转红）",
+       fg_exact == 0 and "b" in fg_bad, str((fg_exact, fg_bad)))
 
     print("D 组：老路径逐字零漂移")
     import inspect
