@@ -172,6 +172,21 @@ class SynthResult:
 
 
 # ── 判据跑分 ────────────────────────────────────────────────────────
+def _is_sideeffect_tests(tests: List[Dict[str, Any]]) -> bool:
+    """判据是否全为 sideeffect 观察形态（r160 窄豁免的身份判据）。
+
+    ⛔ 用两个标志的**或**：`kind=sideeffect`（`build_sideeffect_tasks` 写入）
+       或 prelude 含 `__bounded_io`（唯一观察面）。判据身份由调用方在
+       构造期固定，候选源码无途径改写（skill 契约①）。
+    ⛔ 必须 `all`：混入任何一条非 sideeffect 判据就不豁免，防止窄口径被
+       一条带 sideeffect 标志的判据「带跑」放行（fail-closed）。
+    """
+    return bool(tests) and all(
+        t.get("kind") == "sideeffect"
+        or "__bounded_io" in (t.get("prelude") or {})
+        for t in tests)
+
+
 def score_source(source: str, tests: List[Dict[str, Any]],
                  timeout: float = 20.0,
                  pkg: Optional[Dict[str, Any]] = None
@@ -514,10 +529,28 @@ def synthesize_patch(broken_src: str,
     res = SynthResult(n_tests=len(tests))
     base_ok, bad, blew = score_source(broken_src, tests, timeout=timeout,
                                       pkg=pkg)
-    res.base_ok = base_ok if not blew else -1
-    if blew:
+
+    #: r160 窄豁免（sideeffect 判据形态 + 构造期失败被记成 import error）：
+    #: sideeffect 判据把观察对象构造放在 setup prelude，runner exec prelude
+    #: 时构造期抛 BOUNDED_IO_EXHAUSTED ⇒ 全部判据 `why=import` ⇒ blew=True。
+    #: ⛔ 这不是量具炸了，而是**被测源码在观察面里的真实行为失败**（跑成了
+    #:    但失败，符合 score_source docstring「blew=跑了但没跑成」的反面）。
+    #:    若照 S0 停机，构造期爆炸类真实缺陷（boltons f1034b0 正是）永远
+    #:    进不了候选搜索。⛔ 豁免面极窄，两条同时满足才生效：
+    #:    (a) 判据全为 sideeffect 形态（kind 或 prelude 观察面标志）；
+    #:    (b) 失败是 import error（prelude exec 冒泡），不是 runner 自身崩。
+    #:    ⛔ 非 sideeffect 判据的 prelude 失败仍 blew=True ⇒ S0 格不破
+    #:    （contract_synth_gate_test B 组 / 第 25 条）。
+    #:    ⛔ 只在本层降级基线，不改 score_source 公开语义（契约 C1/C2 照旧）。
+    se_blew = blew and _is_sideeffect_tests(tests) and any(
+        str(x).startswith("import error:") for x in bad)
+    if blew and not se_blew:
+        res.base_ok = -1
         res.n_blew = 1
         return res                          #: 基线都跑不起来 ⇒ 本层无从判断
+
+    #: 豁免分支：基线行为失败（非量具炸）⇒ base_ok=0，不记 n_blew，继续搜。
+    res.base_ok = 0 if se_blew else base_ok
 
     #: ⛔ 定位文本 = 判据名 **+ call 表达式**：只给名字会漏（名字可能是编号）
     #: ⛔ r148：多步判据的 call 是 `next(__g)`，`__g` 是 prelude 里
@@ -525,10 +558,12 @@ def synthesize_patch(broken_src: str,
     #:    把**该判据自带的 prelude 源码**一并拼入文本（`once` 出现在赋值
     #:    右侧），locate_focus 的 _idents 就能追到顶层定义。
     #:    ⛔ 只加不替换：老判据无 prelude ⇒ prelude_text="" ⇒ 文本逐字不变。
-    bad_set = set(bad)
+    #: ⛔ r160：豁免分支的 `bad` 是 import error 串、不含判据名 ⇒ 只按 bad
+    #:    过滤会得到空文本；此时用**全部判据**定位（它们都失败了）。
+    bad_set = set(bad) if not se_blew else None
     texts = []
     for t in tests:
-        if t.get("name") not in bad_set:
+        if bad_set is not None and t.get("name") not in bad_set:
             continue
         prelude_text = " ".join(str(v) for v in
                                 (t.get("prelude") or {}).values())

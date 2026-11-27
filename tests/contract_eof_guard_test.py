@@ -22,6 +22,8 @@ eof-guard：仅当 (a) read 结果的变量名参与 while test、(b) 体内尚�
                         生产版的「变量名参与 test」判据不会
   F 形态尺子登记    —— eof-guard 类别已登记进 probe_shape_ruler
   G 静态结构        —— eof-guard 段追加在 gen-return 之后、不改老候选
+  H 构造期失败窄豁免 —— r160：sideeffect 构造期炸降级为行为失败后能搜出真修，
+                        但 score_source 语义不变、非 sideeffect 的 prelude 失败仍 S0
 
 ⛔ 本契约自包含（内存 toy，构造期无限 read 由 BoundedIO 兜底），不依赖
    真实 repo；真实 repo 读数写在报告 §18。离线可回归，3.9 起。
@@ -201,6 +203,35 @@ def main():
     ck("G3 未引入 `.source` 属性访问（守 contract_synthesize_test A1）",
        not any(isinstance(n, ast.Attribute) and n.attr == "source"
                for n in ast.walk(tree)))
+
+    print("\n== H 组：构造期失败窄豁免（r160，synthesize_patch 基线分支）==")
+    #: H 组钉死缺口③的破法边界：sideeffect 判据的构造期失败被记成 import
+    #: error 时，本层降级为行为失败、继续搜；但 score_source 公开语义不变、
+    #: 非 sideeffect 判据的 prelude 失败仍 S0 停机（S0 格不破）。
+    ck("H1 bug 基线 score_source 语义不变（仍 blew=True，契约 C1 同源）",
+       S.score_source(BUG, tasks, timeout=6)[2] is True)
+    ck("H2 _is_sideeffect_tests 身份判据精确（sideeffect 真、普通判据假）",
+       S._is_sideeffect_tests(tasks) is True
+       and S._is_sideeffect_tests(
+           [{"name": "x", "call": "f()", "prelude": {}}]) is False)
+    r_end = synthesize_patch(BUG, tasks, timeout=6)
+    ck("H3 端到端：构造期失败降级后搜出真修复（found + eof-guard）",
+       r_end.found and r_end.desc.startswith("eof-guard@")
+       and r_end.base_ok == 0 and r_end.focus == ("Tail",),
+       f"base={r_end.base_ok} focus={r_end.focus} desc={r_end.desc}")
+    ok_patch, _bad_patch, blew_patch = S.score_source(
+        r_end.patch, tasks, timeout=6) if r_end.found else (-1, [], True)
+    ck("H4 搜出的补丁复跑全绿、无 blew",
+       ok_patch == len(tasks) and not blew_patch,
+       f"{ok_patch}/{len(tasks)} blew={blew_patch}")
+    #: 反证：非 sideeffect 的多步判据 setup 失败（未定义名）仍 S0 停机。
+    ms_tests = [{"name": "ms_step", "call": "next(__g)", "expect": 1,
+                 "prelude": {"g": "__g = broken_generator()"}}]
+    r_ms = synthesize_patch("def ok_fn(): return 1\n", ms_tests, timeout=6)
+    ck("H5 ⛔ 非 sideeffect 的 prelude 失败仍 S0_blew 停机（豁免不越界）",
+       r_ms.base_ok == -1 and r_ms.n_blew >= 1 and not r_ms.found
+       and r_ms.gate == "S0_blew",
+       f"base={r_ms.base_ok} gate={r_ms.gate} found={r_ms.found}")
 
     print("=" * 74)
     if FAILS:
