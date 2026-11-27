@@ -653,6 +653,32 @@ def cmd_sideeffect(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_discover(args: argparse.Namespace) -> int:
+    """r164：从真实 repo git 历史自动发现候选缺陷测试（独立子命令）。
+
+    ⛔ 退出码只表示命令执行成败（第 102 条）；「发现到几条」看产物 JSON 的
+       `scan` / `candidates` / `unknowns`，候选为空不等于无缺陷（契约⑤）。
+    ⛔ 不进 evolve 默认路径，cmd_evolve 零引用。
+    """
+    from pathlib import Path as _Path
+    from .defect_discovery import discover_candidates
+    try:
+        rep = discover_candidates(
+            _Path(str(getattr(args, "repo", "") or "")),
+            subdir=str(getattr(args, "subdir", "boltons/") or "boltons/"),
+            limit=int(getattr(args, "limit", 200) or 200),
+            timeout=float(getattr(args, "timeout", 8.0) or 8.0))
+    except (ValueError, OSError) as exc:
+        print(f"⛔ discover 入口失败：{exc}", file=sys.stderr)
+        return 2
+    print(json.dumps(rep, ensure_ascii=False, indent=2))
+    out = str(getattr(args, "out", "") or "")
+    if out:
+        _Path(out).write_text(json.dumps(rep, ensure_ascii=False, indent=2),
+                              encoding="utf-8")
+    return 0
+
+
 def _fact_verifier(note) -> tuple:
     """记忆提升的**对抗验证器**：职责是尽力证伪，不是确认。
 
@@ -2830,6 +2856,12 @@ def build_parser() -> argparse.ArgumentParser:
     se.add_argument("--timeout", default="8.0")
     se.add_argument("--max-cands", default="400")
     se.add_argument("--max-runs", default="200")
+    dc = _sub("discover", help="从真实 repo git 历史自动发现候选缺陷测试（独立账本）")
+    dc.add_argument("--repo", required=True, help="真实 repo 路径（含 .git）")
+    dc.add_argument("--subdir", default="boltons/", help="源码子目录前缀（换仓库只改此项）")
+    dc.add_argument("--limit", default="200")
+    dc.add_argument("--timeout", default="8.0")
+    dc.add_argument("--out", default="", help="产物 JSON 路径（判据看此文件，不是退出码）")
     m = _sub("memory", help="记忆库：读数 / 换嵌入后全量重算 / 补记账")
     ms = m.add_subparsers(dest="memory_cmd", required=True)
     ms.add_parser("show", help="打印记忆库完整性读数")
@@ -3215,6 +3247,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "rebuild": cmd_rebuild,
         "synth": cmd_synth,
         "sideeffect": cmd_sideeffect,
+        "discover": cmd_discover,
         "memory": cmd_memory,
         "evolve": cmd_evolve,
         "caps": cmd_caps,
