@@ -233,6 +233,30 @@ def main():
        and r_ms.gate == "S0_blew",
        f"base={r_ms.base_ok} gate={r_ms.gate} found={r_ms.found}")
 
+    print("\n== I 组：r162 单次插入（去重复 guard，行为等价）==")
+    def _count_guards(src, var="cur"):
+        """AST 精确数 `if not <var>:` guard，不依赖行号（fallback 会重排行）。"""
+        return sum(
+            1 for x in ast.walk(ast.parse(src))
+            if isinstance(x, ast.If)
+            and isinstance(x.test, ast.UnaryOp)
+            and isinstance(x.test.op, ast.Not)
+            and isinstance(x.test.operand, ast.Name)
+            and x.test.operand.id == var)
+
+    # 坏源产出的 eof-guard 候选：目标 While 只应插 1 个 guard。
+    ck("I1 bug 候选恰好 1 个 not-cur guard（非重复 4 个）",
+       len(eg) == 1 and _count_guards(eg[0][1]) == 1,
+       f"guard={_count_guards(eg[0][1]) if eg else 'N/A'}")
+    # 端到端补丁同样只 1 个 guard（真实 repo 曾为 4，见报告 §24）。
+    ck("I2 端到端补丁恰好 1 个 not-cur guard",
+       r_end.found and _count_guards(r_end.patch) == 1,
+       f"guard={_count_guards(r_end.patch) if r_end.found else 'N/A'}")
+    # 反证非死代码：单次版仍过判据（H4 已证复跑绿），且 bug 仍红（C1）。
+    ck("I3 单次 guard 仍唯一命中（判据没被重复 guard 撑绿）",
+       ok_eg == len(tasks) and not bl_eg and ok_bug <= 0 and bl_bug,
+       f"eg={ok_eg} bug={ok_bug}")
+
     print("=" * 74)
     if FAILS:
         print(f"❌ {len(FAILS)} 项未通过：")

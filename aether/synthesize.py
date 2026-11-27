@@ -473,26 +473,30 @@ def synth_candidates(source: str, focus: List[str],
 
         def _eof_guard(t, _g=None, _locs=_eof_locs):
             changed = False
-            for fn in ast.walk(t):
-                for n in ast.walk(fn):
-                    if not isinstance(n, ast.While):
-                        continue
-                    newbody = []
-                    for s in n.body:
-                        newbody.append(s)
-                        if _loc(s) in _locs:
-                            var = next((x.id for x in s.targets
-                                        if isinstance(x, ast.Name)), None)
-                            if var:
-                                guard = ast.If(
-                                    test=ast.UnaryOp(op=ast.Not(), operand=ast.Name(
-                                        id=var, ctx=ast.Load())),
-                                    body=[ast.Return()], orelse=[])
-                                ast.copy_location(guard, s)
-                                newbody.append(guard)
-                                changed = True
-                    if changed:
-                        n.body = newbody
+            #: r162：单次 walk。旧版 `for fn in ast.walk(t): for n in
+            #: ast.walk(fn)` 让同一 While 被每个祖先各命中一次 ⇒ 每个目标
+            #: 站点插 N 个重复 guard（实测 real BUG @181 命中 4 次 ⇒ 4 guard）。
+            #: 单次 walk 后每个 While 只处理一次 ⇒ 恰好 1 guard，行为等价
+            #: （判据 2/2、独立行为对拍与真 fix 一致，报告 §24）。
+            for n in ast.walk(t):
+                if not isinstance(n, ast.While):
+                    continue
+                newbody = []
+                for s in n.body:
+                    newbody.append(s)
+                    if _loc(s) in _locs:
+                        var = next((x.id for x in s.targets
+                                    if isinstance(x, ast.Name)), None)
+                        if var:
+                            guard = ast.If(
+                                test=ast.UnaryOp(op=ast.Not(), operand=ast.Name(
+                                    id=var, ctx=ast.Load())),
+                                body=[ast.Return()], orelse=[])
+                            ast.copy_location(guard, s)
+                            newbody.append(guard)
+                            changed = True
+                if changed:
+                    n.body = newbody
             return t if changed else None
 
         try:
