@@ -620,6 +620,29 @@ def cmd_synth(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_sideeffect(args: argparse.Namespace) -> int:
+    """r161 轻量接线：副作用观察判据端到端（独立子命令，不进 evolve 默认路径）。
+
+    ⛔ 退出码只表示命令执行成败；「有没有修好」看产物 JSON 的
+       `found` / `verdict` / `counts` / `n_bad`（第 102 条）。
+    """
+    from .sideeffect_cli import run_sideeffect
+    try:
+        rep = run_sideeffect(
+            spec_path=args.spec, healthy_path=args.healthy,
+            broken_path=args.broken, out_path=str(getattr(args, "out", "") or ""),
+            timeout=float(getattr(args, "timeout", 8.0) or 8.0),
+            max_cands=int(getattr(args, "max_cands", 400) or 400),
+            max_runs=int(getattr(args, "max_runs", 200) or 200))
+    except (ValueError, OSError) as exc:
+        print(f"⛔ sideeffect 入口失败：{exc}", file=sys.stderr)
+        return 2
+    #: 不打印 patch_source（可能很长），产物 JSON 里带全量。
+    shown = {k: v for k, v in rep.items() if k != "patch_source"}
+    print(json.dumps(shown, ensure_ascii=False, indent=2))
+    return 0
+
+
 def _fact_verifier(note) -> tuple:
     """记忆提升的**对抗验证器**：职责是尽力证伪，不是确认。
 
@@ -2787,6 +2810,14 @@ def build_parser() -> argparse.ArgumentParser:
                         "boolop,unaryop")
     s.add_argument("--balanced", action="store_true",
                    help="按变异维度轮流取点位（默认：按遍历序取前 N 个）")
+    se = _sub("sideeffect", help="副作用观察判据端到端（spec 文件 + 健康源 + 缺陷源，独立账本）")
+    se.add_argument("--spec", required=True, help="手写 spec JSON：setup/call/expect/reads_limit")
+    se.add_argument("--healthy", required=True, help="健康源码路径（gold 唯一来源）")
+    se.add_argument("--broken", required=True, help="缺陷源码路径")
+    se.add_argument("--out", default="", help="产物 JSON 路径（判据看此文件，不是退出码）")
+    se.add_argument("--timeout", default="8.0")
+    se.add_argument("--max-cands", default="400")
+    se.add_argument("--max-runs", default="200")
     m = _sub("memory", help="记忆库：读数 / 换嵌入后全量重算 / 补记账")
     ms = m.add_subparsers(dest="memory_cmd", required=True)
     ms.add_parser("show", help="打印记忆库完整性读数")
@@ -3171,6 +3202,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "verify-chain": cmd_verify_chain,
         "rebuild": cmd_rebuild,
         "synth": cmd_synth,
+        "sideeffect": cmd_sideeffect,
         "memory": cmd_memory,
         "evolve": cmd_evolve,
         "caps": cmd_caps,

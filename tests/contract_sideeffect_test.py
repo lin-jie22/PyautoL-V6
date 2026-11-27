@@ -142,14 +142,37 @@ class Target:
     ck("E3 精确口径拦住假绿（reads!=gold ⇒ 转红）",
        fg_exact == 0 and "b" in fg_bad, str((fg_exact, fg_bad)))
 
-    print("D 组：老路径逐字零漂移")
+    print("D 组：老路径逐字零漂移 + r161 接线后反证项翻转")
     import inspect
     old_src = inspect.getsource(old.build_multistep)
     ck("D1 老 producer 不含 sideeffect",
        "sideeffect" not in old_src and "BoundedIO" not in old_src)
     cli_src = (ROOT / "aether" / "cli.py").read_text()
-    ck("D2 CLI 未接线（默认零漂移、须另行拍板）",
-       "sideeffect_worldgen" not in cli_src and "--side-effect" not in cli_src)
+    #: r161 拍板「轻量接线」⇒ D2 反证项**翻转且加强**（skill eval-standard-
+    #: anchoring 契约⑥：红测试的反证项在实现后必须翻转，不能删掉或靠改名
+    #: 绕过）。旧断言「CLI 未接线」是暂态，接线后必须换成更强的精确断言：
+    #:   ① 接线只在独立 sideeffect 子命令；② cmd_evolve 默认路径 AST 函数体
+    #:      零引用（全文搜会因新增 cmd 函数假红，必须按函数体取）；
+    #:   ③ spec 文件白名单拒绝注入 gold（标准不可被被测者改写，契约①）。
+    #: ⛔ 断言行为/结构，不断言注释——注释可留旧写法照样通过。
+    import ast as _ast
+    _tree = _ast.parse(cli_src)
+    _evolve_body = ""
+    for _n in _tree.body:
+        if isinstance(_n, (_ast.FunctionDef, _ast.AsyncFunctionDef)) \
+                and _n.name == "cmd_evolve":
+            _evolve_body = _ast.get_source_segment(cli_src, _n) or ""
+            break
+    ck("D2a sideeffect 独立子命令已接线（r161 拍板）",
+       'def cmd_sideeffect' in cli_src and
+       '"sideeffect": cmd_sideeffect' in cli_src and
+       '_sub("sideeffect"' in cli_src)
+    ck("D2b cmd_evolve 默认路径 AST 函数体零 sideeffect 引用",
+       bool(_evolve_body) and "sideeffect" not in _evolve_body.lower(),
+       "cmd_evolve 函数体 %d 行" % _evolve_body.count("\n"))
+    se_cli_src = (ROOT / "aether" / "sideeffect_cli.py").read_text()
+    ck("D2c spec 白名单拒 gold 注入（标准不可写）",
+       "SPEC_FIELDS" in se_cli_src and "unknown" in se_cli_src)
     ck("D3 probe_bounded 对健康源与 build 同金",
        probe_bounded(HEALTHY, spec, timeout=6) == r["gold"])
 
