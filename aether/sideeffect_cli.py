@@ -30,15 +30,12 @@ from .synthesize import score_source, synthesize_patch
 SPEC_FIELDS = ("setup", "call", "expect", "reads_limit")
 
 
-def load_spec(path: str | os.PathLike[str]) -> SideEffectSpec:
-    """读手写 spec 文件，fail-closed。⛔ 不接受 gold 字段。"""
-    p = Path(path)
-    if not p.is_file():
-        raise ValueError(f"spec 文件不存在：{p}")
-    try:
-        payload = json.loads(p.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-        raise ValueError(f"spec 不是合法 UTF-8 JSON：{p}（{exc}）") from exc
+def validate_spec_payload(payload: object) -> SideEffectSpec:
+    """spec 字段唯一校验闸（契约①：标准不可被任何入口旁路）。
+
+    手写文件与测试自动提取**两条通道共用此闸**：白名单、缺字段、类型全在
+    这里 fail-closed。⛔ gold/reads 只能由健康源实跑取得，任何入口注入均拒。
+    """
     if not isinstance(payload, dict):
         raise ValueError(f"spec 必须是 JSON object，实得 {type(payload).__name__}")
     unknown = sorted(set(payload) - set(SPEC_FIELDS))
@@ -49,6 +46,18 @@ def load_spec(path: str | os.PathLike[str]) -> SideEffectSpec:
     if missing:
         raise ValueError(f"spec 缺字段 {missing}")
     return SideEffectSpec(**payload)
+
+
+def load_spec(path: str | os.PathLike[str]) -> SideEffectSpec:
+    """读手写 spec 文件，fail-closed。⛔ 不接受 gold 字段。"""
+    p = Path(path)
+    if not p.is_file():
+        raise ValueError(f"spec 文件不存在：{p}")
+    try:
+        payload = json.loads(p.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise ValueError(f"spec 不是合法 UTF-8 JSON：{p}（{exc}）") from exc
+    return validate_spec_payload(payload)
 
 
 def _read_source(path: str | os.PathLike[str], label: str) -> str:
@@ -70,15 +79,20 @@ def _write_out(out_path: str | os.PathLike[str] | None, report: Dict[str, Any]) 
     os.replace(tmp, p)
 
 
-def run_sideeffect(*, spec_path: str, healthy_path: str, broken_path: str,
+def run_sideeffect(*, spec_path: str = "", healthy_path: str, broken_path: str,
                    out_path: str = "", timeout: float = 8.0,
-                   max_cands: int = 400, max_runs: int = 200) -> Dict[str, Any]:
-    """端到端：手写 spec + 健康源 + 缺陷源 ⇒ 判据 + 补丁 + 四元组产物。
+                   max_cands: int = 400, max_runs: int = 200,
+                   spec_payload: object = None) -> Dict[str, Any]:
+    """端到端：spec（手写文件或测试提取）+ 健康源 + 缺陷源 ⇒ 判据 + 补丁。
 
-    返回可直接 `json.dumps` 的 dict。⛔ `ok` = 命令执行成功（有有效判据、
-    跑完搜索），不是「修好了」；后者看 `found` / `verdict`。
+    ⛔ 两条 spec 通道都过 `validate_spec_payload` 同一闸（契约①不可旁路）；
+    gold 仍只在健康源实跑取得。返回可直接 `json.dumps` 的 dict。⛔ `ok` =
+    命令执行成功，不是「修好了」；后者看 `found` / `verdict`。
     """
-    spec = load_spec(spec_path)
+    if spec_payload is not None and spec_path:
+        raise ValueError("spec 只能来自手写文件或测试提取之一，不可同时给")
+    spec = (load_spec(spec_path) if spec_path else
+            validate_spec_payload(spec_payload))
     healthy = _read_source(healthy_path, "健康源")
     broken = _read_source(broken_path, "缺陷源")
 
@@ -131,3 +145,25 @@ def run_sideeffect(*, spec_path: str, healthy_path: str, broken_path: str,
 
     _write_out(out_path, report)
     return report
+
+
+def run_sideeffect_from_test(*, test_path: str, test_name: str,
+                             healthy_path: str, broken_path: str,
+                             out_path: str = "", timeout: float = 8.0,
+                             max_cands: int = 400, max_runs: int = 200) -> Dict[str, Any]:
+    """从测试源码自动提取 spec（外部权威）后走**同一**端到端主流程。
+
+    ⛔ 提取只产 spec 字段、不产 gold；`validate_spec_payload` 在
+    `run_sideeffect` 内再次校验，与手写通道同闸。提取失败（相对断言/外部
+    数据/测试不存在）以 ValueError 上抛，由调用方转 rc=2（fail-closed）。
+    """
+    from .spec_extract import extract_spec_fields, SpecExtractError
+    p = _read_source(test_path, "测试源码")
+    try:
+        payload = extract_spec_fields(p, test_name)
+    except SpecExtractError as exc:
+        raise ValueError(f"测试 {test_name} 不可自动提取 spec（{exc.reason}）；"
+                         "仅支持字面数据 + 字面断言形态") from exc
+    return run_sideeffect(spec_payload=payload, healthy_path=healthy_path,
+                          broken_path=broken_path, out_path=out_path,
+                          timeout=timeout, max_cands=max_cands, max_runs=max_runs)

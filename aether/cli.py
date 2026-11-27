@@ -626,14 +626,24 @@ def cmd_sideeffect(args: argparse.Namespace) -> int:
     ⛔ 退出码只表示命令执行成败；「有没有修好」看产物 JSON 的
        `found` / `verdict` / `counts` / `n_bad`（第 102 条）。
     """
-    from .sideeffect_cli import run_sideeffect
+    from .sideeffect_cli import run_sideeffect, run_sideeffect_from_test
+    spec_path = getattr(args, "spec", "") or ""
+    test_file = getattr(args, "test_file", "") or ""
     try:
-        rep = run_sideeffect(
-            spec_path=args.spec, healthy_path=args.healthy,
-            broken_path=args.broken, out_path=str(getattr(args, "out", "") or ""),
+        common = dict(
+            healthy_path=args.healthy, broken_path=args.broken,
+            out_path=str(getattr(args, "out", "") or ""),
             timeout=float(getattr(args, "timeout", 8.0) or 8.0),
             max_cands=int(getattr(args, "max_cands", 400) or 400),
             max_runs=int(getattr(args, "max_runs", 200) or 200))
+        if bool(spec_path) == bool(test_file):
+            raise ValueError("spec 来源必须二选一：--spec（手写）或 --test-file + --test-name（提取）")
+        if test_file:
+            rep = run_sideeffect_from_test(
+                test_path=test_file, test_name=getattr(args, "test_name", "") or "",
+                **common)
+        else:
+            rep = run_sideeffect(spec_path=spec_path, **common)
     except (ValueError, OSError) as exc:
         print(f"⛔ sideeffect 入口失败：{exc}", file=sys.stderr)
         return 2
@@ -2810,8 +2820,10 @@ def build_parser() -> argparse.ArgumentParser:
                         "boolop,unaryop")
     s.add_argument("--balanced", action="store_true",
                    help="按变异维度轮流取点位（默认：按遍历序取前 N 个）")
-    se = _sub("sideeffect", help="副作用观察判据端到端（spec 文件 + 健康源 + 缺陷源，独立账本）")
-    se.add_argument("--spec", required=True, help="手写 spec JSON：setup/call/expect/reads_limit")
+    se = _sub("sideeffect", help="副作用观察判据端到端（spec 文件或测试提取 + 健康源 + 缺陷源，独立账本）")
+    se.add_argument("--spec", help="手写 spec JSON：setup/call/expect/reads_limit（与 --test-file 二选一）")
+    se.add_argument("--test-file", help="测试源码路径：从字面断言自动提取 spec（与 --spec 二选一）")
+    se.add_argument("--test-name", help="测试函数名（配 --test-file 用）")
     se.add_argument("--healthy", required=True, help="健康源码路径（gold 唯一来源）")
     se.add_argument("--broken", required=True, help="缺陷源码路径")
     se.add_argument("--out", default="", help="产物 JSON 路径（判据看此文件，不是退出码）")
