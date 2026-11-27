@@ -154,6 +154,74 @@ def main() -> None:
     ck("D2 discover 已接线（子命令 + dispatch）",
        '_sub("discover"' in cli and '"discover": cmd_discover' in cli)
 
+    print("E 组：全链发现→搜修复（r165，同源对拍 + 反证）")
+    from aether.defect_discovery import run_discover_and_repair
+    from aether.sideeffect_cli import run_sideeffect
+
+    #: 反证一：注入空发现器（0 候选）⇒ 不假报 found（缺失不读成否定）
+    empty = {"candidates": [], "scan": {"n_candidates": 0, "n_f2p": 0,
+             "n_tests_judged": 0}, "unknowns": {}}
+    r0 = run_discover_and_repair(REPO if REPO.exists() else Path("."),
+                                 discoverer=lambda *a, **k: empty)
+    ck("E1 空候选不假报 found（n_found=0）",
+       r0["n_found"] == 0 and r0["repairs"] == [] and r0["ok"] is True)
+
+    #: 反证二：注入非字面 spec 的坏候选 ⇒ spec_extract_fail，不假 found
+    bad_row = {"sha": "x", "src": "m.py", "test_file": "tests/t.py",
+               "test": "test_x", "evidence": {}, "f2p": {},
+               "spec": {"setup": "", "call": "", "expect": []}}
+    bad_disc = {"candidates": [bad_row],
+                "scan": {"n_candidates": 1, "n_f2p": 1, "n_tests_judged": 1},
+                "unknowns": {}}
+    #: repo 里无 x:m.py ⇒ git 源码取不到 ⇒ source_unavailable（非假 found）
+    rb = run_discover_and_repair(REPO if REPO.exists() else Path("."),
+                                 discoverer=lambda *a, **k: bad_disc)
+    ck("E2 坏候选不假报 found（逐条留 reason）",
+       rb["n_found"] == 0 and rb["n_failed"] == 1
+       and rb["repairs"][0]["verdict"] in ("source_unavailable", "spec_extract_fail"),
+       str(rb["repairs"][0].get("verdict")))
+
+    if REPO.exists():
+        full = run_discover_and_repair(REPO, subdir="boltons/", limit=76, timeout=5)
+        ck("E3 全链对拍单环：n_found == scan.n_f2p",
+           full["n_found"] == full["scan"]["n_f2p"] == 1 and full["n_failed"] == 0)
+        hit = full["repairs"][0] if full["repairs"] else {}
+        ck("E4 全链 found + desc 与单环一致（同源，非另写判据）",
+           hit.get("verdict") == "found"
+           and hit.get("desc") == "eof-guard@181"
+           and hit.get("counts", {}).get("pass") == 2
+           and hit.get("counts", {}).get("fail") == 0,
+           str({k: hit.get(k) for k in ("verdict", "desc", "counts")}))
+        ck("E5 全链保留 evidence（可追溯，契约⑤）",
+           set(("fix_blob", "bug_blob", "test_blob", "evidence_id"))
+           <= set(hit.get("evidence", {})))
+        #: 与单环 run_sideeffect 逐字段对拍（两条路径同一函数）
+        def git2(*a: str) -> str:
+            p = subprocess.run(["git", "-C", str(REPO), *a],
+                               capture_output=True, text=True)
+            return p.stdout if p.returncode == 0 else ""
+        import tempfile
+        fix = git2("show", "f1034b0:boltons/jsonutils.py")
+        bug = git2("show", "f1034b0^:boltons/jsonutils.py")
+        tsrc = git2("show", "f1034b0:tests/test_jsonutils.py")
+        from aether.spec_extract import extract_spec_fields
+        f4 = extract_spec_fields(tsrc, "test_jsonl_iterator_mid_last_line_seek_terminates")
+        ck("E6 重取 spec 四字段齐（无 gold/reads 注入）",
+           set(f4) == {"setup", "call", "expect", "reads_limit"})
+        with tempfile.TemporaryDirectory() as d:
+            hp = Path(d) / "h.py"; bp = Path(d) / "b.py"
+            hp.write_text(fix); bp.write_text(bug)
+            solo = run_sideeffect(spec_payload=f4, healthy_path=str(hp),
+                                  broken_path=str(bp), timeout=5)
+        ck("E7 单环与全链 verdict/found/counts 逐字相同",
+           all(solo.get(k) == hit.get(k) for k in ("verdict", "found", "counts")))
+    else:
+        print("  ⚠ 无 repo，跳过 E3–E7")
+
+    ck("E8 --repair 默认 off（store_true）+ dispatch 接线",
+       'dc.add_argument("--repair", action="store_true"' in cli
+       and '"discover": cmd_discover' in cli)
+
     print("=" * 74)
     if FAILS:
         print(f"❌ {len(FAILS)} 项未通过：")

@@ -207,5 +207,92 @@ def discover_candidates(repo: Path, *, subdir: str = "boltons/",
     return {"candidates": found, "scan": scan, "unknowns": unknowns}
 
 
+def run_discover_and_repair(repo: Path, *, subdir: str = "boltons/",
+                            limit: int = 200, timeout: float = 8.0,
+                            max_cands: int = 400, max_runs: int = 200,
+                            out_path: str = "",
+                            discoverer=None) -> Dict[str, Any]:
+    """全链：发现候选 → 直接端到端搜修复（r165，复用已验证能力，不新写判据）。
+
+    对每条 F2P 候选：按 sha 从 repo 取回 fix/bug/test 源码 → 用生产
+    `extract_spec_fields` 从测试源码**重取四字段** spec（不手写、不注入 gold）
+    → `run_sideeffect(spec_payload=...)` 端到端搜补丁。每条结果带原 evidence
+    + 修复 verdict/counts/patch。⛔ gold 只在健康源实跑（契约①）；⛔ spec 仍过
+    `validate_spec_payload` 同一闸（run_sideeffect 内部）；⛔ 一条候选失败不
+    影响其余（缺失不读成否定，逐条留 reason，契约⑤）。
+
+    `discoverer` 可注入（默认 `discover_candidates`）——供契约同源反证用；
+    ⛔ 不另写发现/判定逻辑。
+    """
+    import json as _json
+    import tempfile
+    from .spec_extract import extract_spec_fields
+    from .sideeffect_cli import run_sideeffect
+
+    find = discoverer or discover_candidates
+    disc = find(repo, subdir=subdir, limit=limit, timeout=timeout)
+    report: Dict[str, Any] = {
+        "ok": True, "scan": disc["scan"], "unknowns": disc["unknowns"],
+        "repairs": [], "n_found": 0, "n_failed": 0,
+    }
+    for c in disc["candidates"]:
+        row: Dict[str, Any] = {
+            "sha": c["sha"], "src": c["src"], "test_file": c["test_file"],
+            "test": c["test"], "evidence": c["evidence"],
+            "f2p": c["f2p"], "verdict": "source_unavailable",
+        }
+        fix_src = _git(repo, "show", "%s:%s" % (c["sha"], c["src"]))
+        bug_src = _git(repo, "show", "%s^:%s" % (c["sha"], c["src"]))
+        tsrc = _git(repo, "show", "%s:%s" % (c["sha"], c["test_file"]))
+        if not (fix_src and bug_src and tsrc):
+            row["reason"] = "git_source_unavailable"
+            report["n_failed"] += 1
+            report["repairs"].append(row)
+            continue
+        try:
+            fields = extract_spec_fields(tsrc, c["test"])
+        except SpecExtractError as exc:
+            row["verdict"] = "spec_extract_fail"
+            row["reason"] = exc.reason
+            report["n_failed"] += 1
+            report["repairs"].append(row)
+            continue
+        with tempfile.TemporaryDirectory(prefix="v6_repair_") as d:
+            hp = Path(d) / "healthy.py"
+            bp = Path(d) / "broken.py"
+            hp.write_text(fix_src, encoding="utf-8")
+            bp.write_text(bug_src, encoding="utf-8")
+            try:
+                rep = run_sideeffect(
+                    spec_payload=fields, healthy_path=str(hp),
+                    broken_path=str(bp), out_path="", timeout=timeout,
+                    max_cands=max_cands, max_runs=max_runs)
+            except (ValueError, OSError) as exc:
+                row["verdict"] = "repair_error"
+                row["reason"] = str(exc)
+                report["n_failed"] += 1
+                report["repairs"].append(row)
+                continue
+        row.update({
+            "verdict": rep["verdict"], "found": rep["found"],
+            "desc": rep["desc"], "counts": rep["counts"],
+            "n_bad": rep["n_bad"], "base": rep["base"], "synth": rep["synth"],
+            "patch": rep["patch"],
+        })
+        if rep["found"]:
+            report["n_found"] += 1
+            row["patch_source"] = rep.get("patch_source", "")
+        report["repairs"].append(row)
+    if out_path:
+        p = Path(out_path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_name(p.name + ".tmp")
+        tmp.write_text(_json.dumps(report, ensure_ascii=False, indent=2),
+                       encoding="utf-8")
+        __import__("os").replace(tmp, p)
+    return report
+
+
 __all__ = ["FIX_WORDS", "select_candidate_commits", "judge_candidate",
-           "discover_candidates", "_test_names", "_blob_id"]
+           "discover_candidates", "run_discover_and_repair",
+           "_test_names", "_blob_id"]

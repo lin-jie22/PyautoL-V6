@@ -661,13 +661,20 @@ def cmd_discover(args: argparse.Namespace) -> int:
     ⛔ 不进 evolve 默认路径，cmd_evolve 零引用。
     """
     from pathlib import Path as _Path
-    from .defect_discovery import discover_candidates
+    from .defect_discovery import discover_candidates, run_discover_and_repair
     try:
-        rep = discover_candidates(
-            _Path(str(getattr(args, "repo", "") or "")),
+        common = dict(
             subdir=str(getattr(args, "subdir", "boltons/") or "boltons/"),
             limit=int(getattr(args, "limit", 200) or 200),
             timeout=float(getattr(args, "timeout", 8.0) or 8.0))
+        repo = _Path(str(getattr(args, "repo", "") or ""))
+        if bool(getattr(args, "repair", False)):
+            #: r165 全链：发现 → 搜修复（默认 off，老 discover 行为逐字不变）
+            rep = run_discover_and_repair(
+                repo, max_cands=int(getattr(args, "max_cands", 400) or 400),
+                max_runs=int(getattr(args, "max_runs", 200) or 200), **common)
+        else:
+            rep = discover_candidates(repo, **common)
     except (ValueError, OSError) as exc:
         print(f"⛔ discover 入口失败：{exc}", file=sys.stderr)
         return 2
@@ -2861,6 +2868,10 @@ def build_parser() -> argparse.ArgumentParser:
     dc.add_argument("--subdir", default="boltons/", help="源码子目录前缀（换仓库只改此项）")
     dc.add_argument("--limit", default="200")
     dc.add_argument("--timeout", default="8.0")
+    dc.add_argument("--repair", action="store_true",
+                    help="全链：发现候选后直接搜修复（默认 off，逐条 verdict 看产物）")
+    dc.add_argument("--max-cands", default="400")
+    dc.add_argument("--max-runs", default="200")
     dc.add_argument("--out", default="", help="产物 JSON 路径（判据看此文件，不是退出码）")
     m = _sub("memory", help="记忆库：读数 / 换嵌入后全量重算 / 补记账")
     ms = m.add_subparsers(dest="memory_cmd", required=True)
