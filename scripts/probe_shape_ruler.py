@@ -87,6 +87,16 @@ _SYNTH_DESC_MAP = {
     # 类别名、不扩 SYNTH_KINDS 判定语义：eof-guard 是语句 INSERT，
     # shape_ruler 的 reach 判据本就把 INSERT 记 X，登记仅为让 C2 不低估。
     "eof-guard": "eofguard",
+    # r167 两点组合候选（`combo:<kindA>@Lx+<kindB>@Ly`）。契约 C2 用
+    # `desc.split("@")[0]` 取类别 ⇒ 前缀是 `combo:<kindA>`。组合只是把
+    # 两个已知变异原子施加到同一棵树，**没有新增变异原子类别** ⇒ 映射
+    # 到与单点相同的 L3 类别，值域不变（契约 C3 `_SYNTH_DESC_MAP.values()
+    # == SYNTH_KINDS` 仍成立）。组合的价值在「同时满足多判据」，不在射程。
+    "combo:cmp": "cmp",
+    "combo:int+1": "num1",
+    "combo:int-1": "num1",
+    "combo:binop-flip": "addsub",
+    "combo:eof-guard": "eofguard",
 }
 SYNTH_KINDS = frozenset(_SYNTH_DESC_MAP.values())
 

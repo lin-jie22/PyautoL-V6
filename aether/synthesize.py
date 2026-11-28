@@ -505,6 +505,123 @@ def synth_candidates(source: str, focus: List[str],
             cand = None
         if cand and cand != source:
             out.append((f"eof-guard@{eof_targets[0][0].lineno}", cand, mode))
+
+    #: r167 组合算子（用户拍板「按判据覆盖落地」）：上面各段每个候选只做
+    #:   一处变异，但真实修复常需多处（f1034b0 = L159 符号翻转 + L181 EOF
+    #:   guard，射程内各占一个单点候选，却无任何候选同时含两处 ⇒ A_and_B=0）。
+    #:   本段把**已定位的多个单点变异**串到同一棵树、一次 render_patch 落盘，
+    #:   产出「一个补丁同时满足多判据」的候选。
+    #: ⛔ 只追加、不改上面任何老候选（顺序/内容/desc 逐字不变）：
+    #:    synthesize_patch 用严格 `ok > best[0]` 取 best，同分不替换 ⇒ combo
+    #:    与单点同分时老 desc 保持（契约 desc=="eof-guard@181" 零漂移）。
+    #: ⛔ 健康源零误伤：无变异点时 ops 为空 ⇒ 零追加（契约 A 组）。
+    #: ⛔ 预算受 max_cands 约束（第 71 条：每次 render 是真代价）。
+    #: ⛔ desc 前缀 `combo:` 可追溯、不冒充老算子（契约按 startswith 分流不受扰）。
+    ops: List[Tuple[str, Any]] = []  # (label, mutate(b,g)->Optional[tree])
+
+    # 1) 单点小变异：cmp / int±1 / binop-flip。用坐标闭包，render 后按坐标重定位。
+    for sc in scopes:
+        for n in _walk(sc):
+            if isinstance(n, ast.Compare):
+                for op in n.ops:
+                    for alt in _CMP_ALTS.get(type(op), []):
+                        def _mk(ref=n, a=alt):
+                            def _m(t, _g=None):
+                                tgt = _find_node(t, ref)
+                                if tgt is None:
+                                    return None
+                                tgt.ops = [a() for _ in tgt.ops]
+                                return t
+                            return _m
+                        ops.append((f"cmp@L{n.lineno}", _mk()))
+            elif isinstance(n, ast.Constant) and isinstance(n.value, int) \
+                    and not isinstance(n.value, bool):
+                for dlt in (1, -1):
+                    def _mk(ref=n, dv=dlt):
+                        def _m(t, _g=None):
+                            tgt = _find_node(t, ref)
+                            if tgt is None:
+                                return None
+                            tgt.value = tgt.value + dv
+                            return t
+                        return _m
+                    ops.append((f"int{'+' if dlt > 0 else '-'}1@L{n.lineno}", _mk()))
+            elif isinstance(n, ast.BinOp) and isinstance(n.op, (ast.Add, ast.Sub)):
+                def _mk(ref=n):
+                    def _m(t, _g=None):
+                        tgt = _find_node(t, ref)
+                        if tgt is None:
+                            return None
+                        tgt.op = ast.Sub() if isinstance(tgt.op, ast.Add) else ast.Add()
+                        return t
+                    return _m
+                ops.append((f"binop-flip@L{n.lineno}", _mk()))
+
+    # 2) eof-guard 变异：复用上面已算出的 eof_targets/loc（独立闭包，不改老段）。
+    if eof_targets:
+        _combo_eof_locs = {_loc(s) for _w, s, _v in eof_targets}
+
+        def _combo_eof(t, _g=None, _locs=_combo_eof_locs):
+            changed = False
+            for wn in ast.walk(t):
+                if not isinstance(wn, ast.While):
+                    continue
+                newbody = []
+                for s in wn.body:
+                    newbody.append(s)
+                    if _loc(s) in _locs:
+                        var = next((x.id for x in s.targets
+                                    if isinstance(x, ast.Name)), None)
+                        if var:
+                            guard = ast.If(
+                                test=ast.UnaryOp(op=ast.Not(), operand=ast.Name(
+                                    id=var, ctx=ast.Load())),
+                                body=[ast.Return()], orelse=[])
+                            ast.copy_location(guard, s)
+                            newbody.append(guard)
+                            changed = True
+                if changed:
+                    wn.body = newbody
+            return t if changed else None
+
+        ops.append((f"eof-guard@{eof_targets[0][0].lineno}", _combo_eof))
+
+    # 3) 两点组合：从 ops 里取两项串接。预算受 max_cands 控制。
+    #    ⛔ label 加序号唯一化（同类多 alt 的 lineno 相同，否则 desc 重复、不可追溯）。
+    #    ⛔ 按渲染后的源码去重（同一补丁只留一次，不浪费 max_runs 预算）。
+    #    ⛔ 含 eof-guard 的组合**优先**：真实价值最高（终止 + 参数修复同类），
+    #       否则 budget 会被 cmp×cmp 吃满、关键组合排不到（r167 实踩）。
+    tagged = [(f"{lab}#{i}", m, lab) for i, (lab, m) in enumerate(ops)]
+    pairs = []
+    for i in range(len(tagged)):
+        for j in range(i + 1, len(tagged)):
+            lab_i, m_i, raw_i = tagged[i]
+            lab_j, m_j, raw_j = tagged[j]
+            has_eof = raw_i.startswith("eof-guard@") or raw_j.startswith("eof-guard@")
+            pairs.append((0 if has_eof else 1, lab_i, lab_j, m_i, m_j))
+    pairs.sort(key=lambda p: p[0])  # 稳定排序：eof 优先，组内保持原顺序
+
+    combo_budget = max(0, min(max_cands, 60))
+    seen: set = set()
+    made = 0
+    for _prio, lab_i, lab_j, m_i, m_j in pairs:
+        if made >= combo_budget:
+            break
+
+        def _combo_mut(t, _g=None, a=m_i, b=m_j):
+            ta = a(t, _g)
+            if ta is None:
+                return None
+            return b(ta, _g)
+
+        try:
+            cand, mode = render_patch(source, source, _combo_mut)
+        except Exception:                                      # noqa: BLE001
+            continue
+        if cand and cand != source and cand not in seen:
+            seen.add(cand)
+            out.append((f"combo:{lab_i}+{lab_j}", cand, mode))
+            made += 1
     return out
 
 
