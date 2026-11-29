@@ -51,6 +51,27 @@ jobs:
       - name: 版本与账本格式（入口同源）
         run: python -m aether --version
 
+      #: ⛔⛔ 取证基线 bootstrap：解开「CI 三档全绿但 H 组没跑」的假绿。
+      #:    contract_alias_demote 的 H1/H3 硬编码 /tmp/realrepo/boltons；
+      #:    CI 是干净 clone、这个路径不存在 ⇒ H 组记 SKIP（未覆盖≠通过），
+      #:    于是「CI 全绿」掩盖了本地 H1/H3 曾红的事实（169/174 两次事故）。
+      #:    bootstrap 按钉死的锚 head 从公开远端重建，验签通过才替换，
+      #:    不依赖任何 token、也不取远端最新（零点漂移会让跨轮读数不可比）。
+      - name: 取证基线 bootstrap（让 H1/H3 真跑，不静默 SKIP）
+        run: |
+          set -e
+          for repo in boltons more-itertools attrs; do
+            python scripts/realrepo_baseline.py bootstrap --repo "$repo"
+          done
+          # fail-closed：三个 .git 必须就绪，否则 H 组仍会 SKIP ⇒ 直接红，
+          # 绝不把「基线没建起来」当成通过。
+          for repo in boltons more-itertools attrs; do
+            if [ ! -d "/tmp/realrepo/$repo/.git" ]; then
+              echo "::error::$repo 取证基线未就绪，H 组将 SKIP（假绿）"
+              exit 1
+            fi
+          done
+
       #: 全量验收：40+ 份契约 × 两种模式 + 跨语言一致性
       #: ⛔ 输出必须同时落盘（`tee`）：下一步要在失败时把摘要翻成 annotation。
       #:    `pipefail` 不能省 —— 否则 `tee` 的退出码（恒 0）会顶掉 python 的，
