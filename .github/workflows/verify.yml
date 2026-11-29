@@ -18,7 +18,12 @@ on:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    #: ⛔ 3.9 单独钉 ubuntu-22.04：`ubuntu-latest` 已滚到 26.04，
+    #:    actions/setup-python@v5 在该版本没有 3.9 预编译产物，job 在装
+    #:    Python 之前就红（r174 run 46241594422 实测），与判据无关。
+    #:    22.04 仍有 3.9 缓存 ⇒ 这条矩阵才真的在守 requires-python>=3.9，
+    #:    不是把 3.9 job 删掉/改成 continue-on-error 假绿。
+    runs-on: ${{ matrix.python == '3.9' && 'ubuntu-22.04' || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:

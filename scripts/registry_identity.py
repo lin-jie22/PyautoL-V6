@@ -71,8 +71,15 @@ TEST_DRIFT_LEGACY = {
         "899c957d9f36b1d8acc067a756e2cb47a243f4dd043a79cea1c8a383ab1ac3b2",
     "tests/contract_inliner_relax_test.py":
         "9c1f9c126055da0f30576e144ee0213804b52783e816d6f76cc986c7f3401792",
+    #: r175：r167 之后该契约已同步到 e2fabb41（历史 c7e965 仍在 git 留痕），
+    #: 本轮改 D19 口径断言前移后存档值为 e2fabb41，登记当前存档值作合法漂移。
     "tests/contract_policy_binding_test.py":
-        "c7e96584f9570b3019b681f7cdc84cebb612423ce39999c1594fa475162c31b4",
+        "e2fabb41f87f43e02fa3206bdd0cb06ecd02d785856013e1e2f317bcf63695c5",
+    # r175 口径修订：policy_binding 与 selftest_evidence 两份存档互钉成环
+    #（各自 caliber 都含对方的 hash），重生成无法同时自洽。只登记被替换的
+    # 旧值作合法漂移：任一方精确等于它才归一，双方改成别的仍逐字比对转红。
+    "scripts/selftest_evidence_census.jsonl":
+        "a4921a6548e3efb3270b2de6a69b478aa6a48afa621719cd5b0ed0a6bd4d185b",
 }
 TEST_DRIFT_CANONICAL = "__r137_test_drift_frozen__"
 

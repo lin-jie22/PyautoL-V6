@@ -18,7 +18,11 @@
     不必落在 `scripts/`。
   · 产品真实写盘是 **5 键** (`policy/tally/stats/per_commit/rows`)，
     192 探测器认 3 键（子集，形态本身能命中）。
-  · 全仓 `.json` 1280 份，192 只扫 `scripts/` 的 29 份（2.27%）。
+  · 版本控制内 `.json` 56 份（排除本产物），192 只扫 `scripts/` 的 29 份
+    （51.79%）。⛔ r175 口径修订：旧读数 29/1280=2.27% 把本机 1197 份
+    被 .gitignore 忽略的 data/rea 运行产物算进分母；CI 干净 clone 没有
+    这些文件 ⇒ 同一存档在两处算出不同覆盖率（本地绿、CI 红）。分母改为
+    `git ls-files` 的可复现源码面，git 不可用/空集合一律 fail-closed。
   · 反事实：把产品真实 5 键产物放 `/tmp`，192 的 `archive_shape()`
     **能识别**，但 `scripts/*.json` glob **看不到** ⇒ B 账仍报 0。
 
@@ -30,8 +34,8 @@
 四本账（⛔ 不合并成布尔）：
   A 产品形态   AST 抽 5 键 / `--out` 默认 / guard / 路径自由度 /
                192 探测器 3 键（同源抽）/ 键覆盖比 3/5
-  B 扫描面     全仓 1280 分层、scripts 29、rea 1197、other 54、
-               覆盖率 2.27%、192 B 账 glob 口径双源
+  B 扫描面     版本控制内 56 分层、scripts 29、rea 0、other 27、
+               覆盖率 51.79%、192 B 账 glob 口径双源
   C 反事实     W0 未运行 / W1 跑到 /tmp / W2 跑到 scripts /
                W3 跑了但没 --out；四世界喂同一个 192 判据
   D 边界       192 结论方向不变、非产品洞、§183 零触碰、
@@ -44,6 +48,10 @@ expr、不跑真实 commit、不报 F2P / 收益；**不推翻 192 的结论方�
 真正撑住该结论的是 A 账（唯一入口 + `--repo` required + 禁令面）
 与 C 账（runtime 层无调用链），不是 B 账的磁盘零命中。
 「补产品主流程运行证据」属 §183 禁令面 ⇒ 另一次需拍板，本轮不动。
+
+r175（用户拍板「改为可复现口径」）：只修订本尺子的 B 账分母口径与其
+自有存档，189–192 存档 / 192 尺子 / aether / §183 禁令面仍不动；
+结论方向不变，只是把分母从含本机忽略产物的 1280 改为 git 可复现的 56。
 """
 
 from __future__ import annotations
@@ -53,6 +61,7 @@ import ast
 import hashlib
 import importlib.util
 import json
+import subprocess
 import sys
 import tempfile
 from collections import Counter
@@ -264,9 +273,21 @@ EXCLUDED_DIRS = frozenset((".git", "node_modules", "__pycache__"))
 
 
 def json_inventory() -> Dict[str, Any]:
-    allj = [p for p in ROOT.rglob("*.json")
-            if not any(x in p.parts for x in EXCLUDED_DIRS)
-            and p.name != SELF_PRODUCT]
+    # ⛔⛔ r175：分母只取版本控制内 JSON。`ROOT.rglob("*.json")` 会把本机
+    #    长期运行留下的 data/rea（.gitignore 忽略）算进来，CI 干净 checkout
+    #    无法复现 ⇒ 存档 coverage_scripts 在两处不等（F3 真红）。这里不猜
+    #    文件、不造占位快照：直接用 git 的可复现源码清单，失败则 fail-closed。
+    cp = subprocess.run(
+        ["git", "-C", str(ROOT), "ls-files", "-z", "--", "*.json"],
+        capture_output=True)
+    if cp.returncode != 0:
+        raise RuntimeError(f"git ls-files 失败：{cp.stderr[:200]!r}")
+    tracked = [p.decode("utf-8", "replace") for p in cp.stdout.split(b"\0") if p]
+    if not tracked:
+        raise RuntimeError("版本控制内 JSON 为空 ⇒ 分母不可信，拒绝出数")
+    allj = [ROOT / rel for rel in tracked
+            if not any(x in Path(rel).parts for x in EXCLUDED_DIRS)
+            and Path(rel).name != SELF_PRODUCT]
     scripts = [p for p in allj if p.parent == ROOT / "scripts"]
     rea = [p for p in allj
            if "data" in p.parts and "rea" in p.parts]
@@ -526,11 +547,16 @@ def main() -> int:
         "a11_extractor_pos_4of4": sc["pos_hit"] == 4,
         "a12_extractor_neg_zero": sc["neg_hit"] == 0,
         "a13_attr_form_teeth": sc["attr_form_teeth"] is True,
-        "b1_all_json_nonzero": B["n_all_json_in_repo"] >= 1000,
+        #: r175 分母改为版本控制内 JSON（56），阈值随口径同步下调；
+        #: 守的仍是第 57 条「空集合不能当分母」，不是守旧的 1000 这个数。
+        "b1_all_json_nonzero": B["n_all_json_in_repo"] >= 50,
         "b2_self_product_excluded": B["excluded_self_product"] == [SELF_PRODUCT],
         "b3_scripts_plus_rea_plus_other": (B["n_scripts_json"]
             + B["n_rea_evidence"] + B["n_other_json"] == B["n_all_json_in_repo"]),
-        "b4_coverage_small": B["coverage_scripts"] < 0.05,
+        #: r175：旧条件 coverage<0.05 只在新口径下恒假（29/56≈0.5179）。
+        #: 守的语义不变——扫描面是源码全集的真子集、且非空 ⇒ 零命中不能
+        #: 用「本来就没文件可扫」解释；不再把历史数值 0.05 当判据。
+        "b4_coverage_strict_subset": 0 < B["coverage_scripts"] < 1,
         "b5_b192_scanned_from_archive": B["b192_scanned_from_archive"] is True,
         "b6_b192_n_scanned": B["b192_n_scanned"] == 28,
         "b7_glob_from_source": B["scan_contract"]["pattern"] == "*.json",
@@ -598,7 +624,7 @@ def main() -> int:
             "verdict": ("192 B 账的 0/28 在『主流程已运行但 --out 未写盘 / "
                         "写到 scripts/ 之外』的反事实下仍为 0 ⇒ 判据自锁下的"
                         "构造必然，不具鉴别力；产品真实写盘是 5 键、--out 默认空、"
-                        "路径任意，而扫描面只覆盖 scripts/ 的 29/1280"),
+                        "路径任意，而扫描面只覆盖版本控制内 JSON 的 29/56"),
             "scope": ("不推翻 192 结论方向（主流程运行证据 0 份仍成立），只把"
                       "支撑点从 B 账磁盘零命中移到 A 账唯一入口 + C 账 runtime "
                       "无调用链；不是产品洞、不是『默认没生效』；不报收益、"

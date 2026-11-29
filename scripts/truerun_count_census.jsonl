@@ -42,13 +42,13 @@
         },
         {
           "func": "group_c",
-          "lineno": 298,
+          "lineno": 300,
           "rel": "tests/contract_inliner_relax_test.py",
           "short_circuit": true
         },
         {
           "func": "group_c",
-          "lineno": 299,
+          "lineno": 301,
           "rel": "tests/contract_inliner_relax_test.py",
           "short_circuit": true
         }
@@ -85,20 +85,20 @@
           "rel": "tests/contract_context_gate_test.py"
         },
         {
-          "lineno": 297,
+          "lineno": 299,
           "rel": "tests/contract_inliner_relax_test.py"
         }
       ],
       "short_circuit_sites": [
         {
           "func": "group_c",
-          "lineno": 298,
+          "lineno": 300,
           "rel": "tests/contract_inliner_relax_test.py",
           "short_circuit": true
         },
         {
           "func": "group_c",
-          "lineno": 299,
+          "lineno": 301,
           "rel": "tests/contract_inliner_relax_test.py",
           "short_circuit": true
         }
@@ -183,12 +183,12 @@
             {
               "caller": "group_c",
               "in_product": false,
-              "line": 298
+              "line": 300
             },
             {
               "caller": "group_c",
               "in_product": false,
-              "line": 299
+              "line": 301
             }
           ],
           "n_runtime": 4,
@@ -315,25 +315,25 @@
         "scripts/form_shape_attribution.json": "b536f832e4ba0fc7bc734321dae058007de4e556d6699a7ec8c010b6d7556309",
         "scripts/inliner_relax_census.json": "4399b741b6383b8cc2238972e765f1a71c187ec35ae650f76099f12b582c3bcd",
         "scripts/no_result_attribution.json": "1feae1a5d74e830d0d609e3b507d8842d577c6a851b377c9ef205e2161446d0b",
-        "scripts/policy_binding_census.jsonl": "a18e88b55b68111211e350522eee542300f53ca444b48f0734ea8b4e9b671129",
+        "scripts/policy_binding_census.jsonl": "dfde5ea37a43e9e3496a227cf7d1f622d4af39e7f1dc5ab8fa71e51707e81e34",
         "scripts/probe_context_gate.py": "e471cc6ea81d111bbb710610ff19a87284e5b5441d9ec85f0565afd7bca7e835",
         "scripts/probe_default_effect.py": "881318647f769036f321a0dfb5f7ececa1d4279355ee27027e2f342ccfd0d9f3",
         "scripts/probe_inliner_relax.py": "94e150f006ea6be8d3e3ec9b039ee1de5f6d7837952d485220a9cb4a499156f4",
         "scripts/probe_policy_binding.py": "94e2ff98ac90328b8ff76b13a24a0682723d631ef41018cf3da7fba8ed75a313",
         "scripts/probe_selftest_evidence.py": "9dfee7ae70920b96ec8e71633959623c29f7506b42886492d786a70f60632afd",
         "scripts/probe_signature_impostor.py": "34c67950ddb8d4da453363f7b90353bc08061d9e0d407f3420a0dae0f97dc1eb",
-        "scripts/probe_zero_discrimination.py": "149d6fced0f3d8c52665d402d333eee528df7bab069824b6095dabef2b0650a4",
-        "scripts/selftest_evidence_census.jsonl": "a4921a6548e3efb3270b2de6a69b478aa6a48afa621719cd5b0ed0a6bd4d185b",
-        "scripts/signature_impostor_census.jsonl": "f92904a41a5447987da2fbe0ad802548a319fb3b288944d14ead634186ef5efd",
-        "scripts/zero_discrimination_census.json": "c9c528f8ce3f85bcb97ec42d86b3c77c73aa3e24d0292bc06da1b6a9cc7736dc",
+        "scripts/probe_zero_discrimination.py": "55f4cbd6cbf24cd07ca515d24169fe7990b8f03e30783b398f741ecb6d670027",
+        "scripts/selftest_evidence_census.jsonl": "5ad0cb710ca5a650326e37704d5ac0b175461406d68ab4cf8131a8ebc423b5c0",
+        "scripts/signature_impostor_census.jsonl": "919e53a81b8d70add56fc5e75c24b482f45156ed4fc183d96a357a72e3ff73a2",
+        "scripts/zero_discrimination_census.json": "40a09a952f2c1e926f3547bf479cb4707f382ce1c111c24d0ac8a17558ef4ab9",
         "tests/contract_context_gate_test.py": "4b7721d4de44b5e291101ae743f2ccbe548bd540eab1defdd5490c3540e9ef21",
-        "tests/contract_default_effect_test.py": "83e15d7478bd9e4bbc085fa91974c8df6cf9e6f62dc1f28b09f2a5513d56e8c3",
-        "tests/contract_inliner_relax_test.py": "9c1f9c126055da0f30576e144ee0213804b52783e816d6f76cc986c7f3401792",
-        "tests/contract_policy_binding_test.py": "c7e96584f9570b3019b681f7cdc84cebb612423ce39999c1594fa475162c31b4",
+        "tests/contract_default_effect_test.py": "529a101d85a5fd051e10702bd064fe3fdc51f466618115fd53a467db5b89ad91",
+        "tests/contract_inliner_relax_test.py": "bec8b963ee46c742410c9ee7c158b5c1284db15029380e84b1380b89d2ef59da",
+        "tests/contract_policy_binding_test.py": "e2fabb41f87f43e02fa3206bdd0cb06ecd02d785856013e1e2f317bcf63695c5",
         "tests/contract_portability_test.py": "42a7291fae447a801c23fd557d210e0fd836e60e96d9713a941eef85a1326cb5",
-        "tests/contract_selftest_evidence_test.py": "899c957d9f36b1d8acc067a756e2cb47a243f4dd043a79cea1c8a383ab1ac3b2",
-        "tests/contract_signature_impostor_test.py": "76e3452a368e49917689875b8c783c4e4f37ff2261616ffc0bb3413b20f9d327",
-        "tests/contract_zero_discrimination_test.py": "f536bb50d1a281eff223129a9a585b5299ddf4b24550ad4bd79cd1d214afc993"
+        "tests/contract_selftest_evidence_test.py": "b9cdf1d555a3ce8887e3df51f6f9a0fcca0d3dd5c1ae194c3d4a495ca9064dad",
+        "tests/contract_signature_impostor_test.py": "2a2a38270e4d8638075e19e615af4cdec81eeaf29e74e849a9d6b8f39da8d02f",
+        "tests/contract_zero_discrimination_test.py": "ef2786bd4acd9b483c84bbcf0c24b632e1381f2b9cf7027951f0d2675e2a407b"
       },
       "denominator_dual_source": {
         "all_distinct": true,
@@ -387,8 +387,8 @@
       },
       "sandbox_selfcheck": {
         "checked_own_source": true,
-        "coverage_scripts_live": 0.0227,
-        "coverage_scripts_saved": 0.0227,
+        "coverage_scripts_live": 0.5179,
+        "coverage_scripts_saved": 0.5179,
         "coverage_unchanged": true,
         "n_banned": 0,
         "no_new_denominator_call_site": true,
@@ -425,25 +425,25 @@
     "scripts/form_shape_attribution.json": "b536f832e4ba0fc7bc734321dae058007de4e556d6699a7ec8c010b6d7556309",
     "scripts/inliner_relax_census.json": "4399b741b6383b8cc2238972e765f1a71c187ec35ae650f76099f12b582c3bcd",
     "scripts/no_result_attribution.json": "1feae1a5d74e830d0d609e3b507d8842d577c6a851b377c9ef205e2161446d0b",
-    "scripts/policy_binding_census.jsonl": "a18e88b55b68111211e350522eee542300f53ca444b48f0734ea8b4e9b671129",
+    "scripts/policy_binding_census.jsonl": "dfde5ea37a43e9e3496a227cf7d1f622d4af39e7f1dc5ab8fa71e51707e81e34",
     "scripts/probe_context_gate.py": "e471cc6ea81d111bbb710610ff19a87284e5b5441d9ec85f0565afd7bca7e835",
     "scripts/probe_default_effect.py": "881318647f769036f321a0dfb5f7ececa1d4279355ee27027e2f342ccfd0d9f3",
     "scripts/probe_inliner_relax.py": "94e150f006ea6be8d3e3ec9b039ee1de5f6d7837952d485220a9cb4a499156f4",
     "scripts/probe_policy_binding.py": "94e2ff98ac90328b8ff76b13a24a0682723d631ef41018cf3da7fba8ed75a313",
     "scripts/probe_selftest_evidence.py": "9dfee7ae70920b96ec8e71633959623c29f7506b42886492d786a70f60632afd",
     "scripts/probe_signature_impostor.py": "34c67950ddb8d4da453363f7b90353bc08061d9e0d407f3420a0dae0f97dc1eb",
-    "scripts/probe_zero_discrimination.py": "149d6fced0f3d8c52665d402d333eee528df7bab069824b6095dabef2b0650a4",
-    "scripts/selftest_evidence_census.jsonl": "a4921a6548e3efb3270b2de6a69b478aa6a48afa621719cd5b0ed0a6bd4d185b",
-    "scripts/signature_impostor_census.jsonl": "f92904a41a5447987da2fbe0ad802548a319fb3b288944d14ead634186ef5efd",
-    "scripts/zero_discrimination_census.json": "c9c528f8ce3f85bcb97ec42d86b3c77c73aa3e24d0292bc06da1b6a9cc7736dc",
+    "scripts/probe_zero_discrimination.py": "55f4cbd6cbf24cd07ca515d24169fe7990b8f03e30783b398f741ecb6d670027",
+    "scripts/selftest_evidence_census.jsonl": "5ad0cb710ca5a650326e37704d5ac0b175461406d68ab4cf8131a8ebc423b5c0",
+    "scripts/signature_impostor_census.jsonl": "919e53a81b8d70add56fc5e75c24b482f45156ed4fc183d96a357a72e3ff73a2",
+    "scripts/zero_discrimination_census.json": "40a09a952f2c1e926f3547bf479cb4707f382ce1c111c24d0ac8a17558ef4ab9",
     "tests/contract_context_gate_test.py": "4b7721d4de44b5e291101ae743f2ccbe548bd540eab1defdd5490c3540e9ef21",
-    "tests/contract_default_effect_test.py": "83e15d7478bd9e4bbc085fa91974c8df6cf9e6f62dc1f28b09f2a5513d56e8c3",
-    "tests/contract_inliner_relax_test.py": "9c1f9c126055da0f30576e144ee0213804b52783e816d6f76cc986c7f3401792",
-    "tests/contract_policy_binding_test.py": "c7e96584f9570b3019b681f7cdc84cebb612423ce39999c1594fa475162c31b4",
+    "tests/contract_default_effect_test.py": "529a101d85a5fd051e10702bd064fe3fdc51f466618115fd53a467db5b89ad91",
+    "tests/contract_inliner_relax_test.py": "bec8b963ee46c742410c9ee7c158b5c1284db15029380e84b1380b89d2ef59da",
+    "tests/contract_policy_binding_test.py": "e2fabb41f87f43e02fa3206bdd0cb06ecd02d785856013e1e2f317bcf63695c5",
     "tests/contract_portability_test.py": "42a7291fae447a801c23fd557d210e0fd836e60e96d9713a941eef85a1326cb5",
-    "tests/contract_selftest_evidence_test.py": "899c957d9f36b1d8acc067a756e2cb47a243f4dd043a79cea1c8a383ab1ac3b2",
-    "tests/contract_signature_impostor_test.py": "76e3452a368e49917689875b8c783c4e4f37ff2261616ffc0bb3413b20f9d327",
-    "tests/contract_zero_discrimination_test.py": "f536bb50d1a281eff223129a9a585b5299ddf4b24550ad4bd79cd1d214afc993"
+    "tests/contract_selftest_evidence_test.py": "b9cdf1d555a3ce8887e3df51f6f9a0fcca0d3dd5c1ae194c3d4a495ca9064dad",
+    "tests/contract_signature_impostor_test.py": "2a2a38270e4d8638075e19e615af4cdec81eeaf29e74e849a9d6b8f39da8d02f",
+    "tests/contract_zero_discrimination_test.py": "ef2786bd4acd9b483c84bbcf0c24b632e1381f2b9cf7027951f0d2675e2a407b"
   },
   "closure": {
     "a10_selftest_counted_once": true,

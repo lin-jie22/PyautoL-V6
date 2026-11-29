@@ -4,7 +4,7 @@
     "aether/extract.py": "974203181bc9170bd9c7871918959445eba37b71d8ecad9a6f06edb0aaddaad6",
     "scripts/probe_context_gate.py": "e471cc6ea81d111bbb710610ff19a87284e5b5441d9ec85f0565afd7bca7e835",
     "scripts/probe_default_effect.py": "881318647f769036f321a0dfb5f7ececa1d4279355ee27027e2f342ccfd0d9f3",
-    "scripts/probe_zero_discrimination.py": "149d6fced0f3d8c52665d402d333eee528df7bab069824b6095dabef2b0650a4",
+    "scripts/probe_zero_discrimination.py": "55f4cbd6cbf24cd07ca515d24169fe7990b8f03e30783b398f741ecb6d670027",
     "scripts/probe_inliner_relax.py": "94e150f006ea6be8d3e3ec9b039ee1de5f6d7837952d485220a9cb4a499156f4",
     "scripts/probe_nogold_gap.py": "ef428eeb1bae1182be0fa5152ab62b88bea20572ed0ce10eaed6e2eb8c7082fd",
     "scripts/probe_policy_reach.py": "13088aee616e32d2fe7a70f839e92364c59216ed2355b5a705ff63042c07de5d",
@@ -81,20 +81,16 @@
       "boundary": "探测器形态是产品真实 5 键的子集 ⇒ 形态并非错配；问题在路径与可选写盘"
     },
     "B_scan_surface": {
-      "n_all_json_in_repo": 1280,
+      "n_all_json_in_repo": 56,
       "excluded_self_product": [
         "zero_discrimination_census.json"
       ],
       "n_scripts_json": 29,
-      "n_rea_evidence": 1197,
-      "n_other_json": 54,
+      "n_rea_evidence": 0,
+      "n_other_json": 27,
       "other_dirs_top": [
         [
           "docs",
-          23
-        ],
-        [
-          "data",
           7
         ],
         [
@@ -106,39 +102,43 @@
           2
         ],
         [
-          "backups/backup-20261018-141740",
-          2
+          "data/seed/data",
+          1
         ],
         [
-          "backups/backup-20261015-204416",
-          2
+          "tasks/_inspect",
+          1
+        ],
+        [
+          "tasks/_parser",
+          1
         ],
         [
           "tasks",
           1
         ],
         [
-          "data/seed/data",
+          "tasks/_writer",
           1
         ],
         [
-          "tasks/token",
-          1
-        ],
-        [
-          "tasks/shlex",
-          1
-        ],
-        [
-          "tasks/stateflow",
+          "tasks/chaos",
           1
         ],
         [
           "tasks/core",
           1
+        ],
+        [
+          "tasks/encoder",
+          1
+        ],
+        [
+          "tasks/eventflow",
+          1
         ]
       ],
-      "coverage_scripts": 0.0227,
+      "coverage_scripts": 0.5179,
       "b192_glob_root": "scripts",
       "b192_glob_pattern": "*.json",
       "b192_n_scanned": 28,
@@ -324,7 +324,7 @@
       "policy"
     ],
     "key_coverage": "3/5",
-    "scan_coverage": 0.0227,
+    "scan_coverage": 0.5179,
     "n_zero_worlds_with_run": 2,
     "discriminates": false,
     "n_closure": 47,
@@ -347,7 +347,7 @@
     "b1_all_json_nonzero": true,
     "b2_self_product_excluded": true,
     "b3_scripts_plus_rea_plus_other": true,
-    "b4_coverage_small": true,
+    "b4_coverage_strict_subset": true,
     "b5_b192_scanned_from_archive": true,
     "b6_b192_n_scanned": true,
     "b7_glob_from_source": true,
@@ -386,7 +386,7 @@
     "caliber_diffs": []
   },
   "summary": {
-    "verdict": "192 B 账的 0/28 在『主流程已运行但 --out 未写盘 / 写到 scripts/ 之外』的反事实下仍为 0 ⇒ 判据自锁下的构造必然，不具鉴别力；产品真实写盘是 5 键、--out 默认空、路径任意，而扫描面只覆盖 scripts/ 的 29/1280",
+    "verdict": "192 B 账的 0/28 在『主流程已运行但 --out 未写盘 / 写到 scripts/ 之外』的反事实下仍为 0 ⇒ 判据自锁下的构造必然，不具鉴别力；产品真实写盘是 5 键、--out 默认空、路径任意，而扫描面只覆盖版本控制内 JSON 的 29/56",
     "scope": "不推翻 192 结论方向（主流程运行证据 0 份仍成立），只把支撑点从 B 账磁盘零命中移到 A 账唯一入口 + C 账 runtime 无调用链；不是产品洞、不是『默认没生效』；不报收益、§183 零触碰",
     "n_closure_true": 47,
     "n_closure": 47

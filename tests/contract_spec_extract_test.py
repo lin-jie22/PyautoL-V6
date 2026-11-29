@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -106,22 +107,37 @@ def main() -> None:
     print("D 组：端到端（提取通道从测试源码到 found，独立账本）")
     import subprocess
     import aether.spec_extract as se_mod
-    # 用真实 commit 测试源码做端到端取证（若仓库在；否则跳过但记录）
+    # 用真实 commit 测试源码做端到端取证（若仓库在；否则跳过但记录）。
+    # ⛔ 健康源/事故源从 bootstrap 锚 repo 的同一 commit 对现场提取，不依赖
+    #    人工留在 /tmp 的临时文件（CI 干净环境没有 ⇒ r174 曾假红）。
     repo = "/tmp/realrepo/boltons"
     real = Path(repo) / ".git"
+    fix_src_text = ""
     if real.exists():
-        tsrc = subprocess.run(
-            ["git", "-C", repo, "show", "f1034b0:tests/test_jsonutils.py"],
-            capture_output=True, text=True).stdout
+        def git_show(rev: str) -> str:
+            cp = subprocess.run(
+                ["git", "-C", repo, "show", rev], capture_output=True, text=True)
+            if cp.returncode != 0 or not cp.stdout:
+                raise RuntimeError(f"git show {rev} 失败：{cp.stderr[:200]}")
+            return cp.stdout
+
+        tsrc = git_show("f1034b0:tests/test_jsonutils.py")
         got = extract_spec_fields(
             tsrc, "test_jsonl_iterator_mid_last_line_seek_terminates")
         ck("D1 真实测试提取零手写", got["expect"] == [] and "rel_seek=0.9" in got["setup"],
            str(got))
+        fix_src_text = git_show("f1034b0:boltons/jsonutils.py")
+        bug_src_text = git_show("f1034b0^:boltons/jsonutils.py")
         from aether.sideeffect_cli import run_sideeffect
-        rep = run_sideeffect(
-            spec_payload=got,
-            healthy_path="/tmp/se_fix_src.txt", broken_path="/tmp/se_bug_src.txt",
-            timeout=8.0)
+        with tempfile.TemporaryDirectory(prefix="r163_se_") as td:
+            fix_path = Path(td) / "fix_src.txt"
+            bug_path = Path(td) / "bug_src.txt"
+            fix_path.write_text(fix_src_text, encoding="utf-8")
+            bug_path.write_text(bug_src_text, encoding="utf-8")
+            rep = run_sideeffect(
+                spec_payload=got,
+                healthy_path=str(fix_path), broken_path=str(bug_path),
+                timeout=8.0)
         ck("D2 端到端 found", rep["verdict"] == "found" and rep["n_bad"] == 0,
            str({k: rep.get(k) for k in ("verdict", "n_bad", "desc")}))
         ck("D3 补丁判据全绿", rep.get("patch", {}).get("ok") == 2)
@@ -147,11 +163,17 @@ def main() -> None:
     from types import SimpleNamespace
     # 老 args（无 test_file/test_name 字段）必须仍可跑（零漂移）
     args = SimpleNamespace(spec="/tmp/r161_spec.json" if Path("/tmp/r161_spec.json").exists()
-                           else "", healthy="/tmp/se_fix_src.txt",
-                           broken="/tmp/se_fix_src.txt", out="", timeout="6",
+                           else "", healthy="", broken="", out="", timeout="6",
                            max_cands="400", max_runs="200")
     if args.spec:
-        rc = cmd_sideeffect(args)
+        # ⛔ 同上：健康源现场取自锚 repo（D 组已取到 fix_src_text）；
+        #    绝不假设人工曾在 /tmp 留过 fixture。
+        with tempfile.TemporaryDirectory(prefix="r163_f1_") as td:
+            p = Path(td) / "fix_src.txt"
+            p.write_text(fix_src_text or "# fixture unavailable\n", encoding="utf-8")
+            args.healthy = str(p)
+            args.broken = str(p)
+            rc = cmd_sideeffect(args)
         ck("F1 老 args 无新字段仍 rc=0", rc == 0, str(rc))
     else:
         print("  - F1 跳过：手写 spec 文件不在本机")

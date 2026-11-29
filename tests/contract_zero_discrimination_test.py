@@ -97,14 +97,18 @@ def conditions(d: Dict[str, Any]) -> Dict[str, bool]:
     V["A19"] = "构造必然" not in A["boundary"] and "子集" in A["boundary"]
 
     # ── B：扫描面代表性（⛔ 逐件断言内容，不只断言长度） ──
-    V["B1"] = B["n_all_json_in_repo"] >= 1000
+    #: r175 口径修订：分母只取 git 版本控制内 JSON（56），
+    #: 守的仍是「空集合不能当分母」，不是旧的具体数 1000。
+    V["B1"] = B["n_all_json_in_repo"] >= 50
     V["B2"] = B["excluded_self_product"] == ["zero_discrimination_census.json"]
     V["B3"] = B["n_scripts_json"] == 29
-    V["B4"] = B["n_rea_evidence"] == 1197
-    V["B5"] = B["n_other_json"] == 54
+    #: r175：被 .gitignore 忽略的 data/rea 运行产物不再进分母 ⇒ 归零
+    #: 是新口径的应有读数；若这里又变正，说明口径回退到本地污染。
+    V["B4"] = B["n_rea_evidence"] == 0
+    V["B5"] = B["n_other_json"] == 27
     V["B6"] = (B["n_scripts_json"] + B["n_rea_evidence"]
                + B["n_other_json"] == B["n_all_json_in_repo"])
-    V["B7"] = B["coverage_scripts"] == 0.0227
+    V["B7"] = B["coverage_scripts"] == 0.5179
     _top = B["other_dirs_top"]
     V["B8"] = (isinstance(_top, list) and len(_top) > 0
                and all(isinstance(x, list) and len(x) == 2
@@ -206,7 +210,7 @@ def conditions(d: Dict[str, Any]) -> Dict[str, bool]:
     _der = d["derived"]
     V["E8"] = _der["discriminates"] is False
     V["E9"] = _der["key_coverage"] == "3/5"
-    V["E10"] = _der["scan_coverage"] == 0.0227
+    V["E10"] = _der["scan_coverage"] == 0.5179
     V["E11"] = _der["n_zero_worlds_with_run"] == 2
     V["E12"] = _der["n_closure"] == _der["n_closure_true"] == 47
     _anc = d["anchor"]

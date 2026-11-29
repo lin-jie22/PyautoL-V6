@@ -12282,3 +12282,33 @@ ALL PASS），四元组完整（pass=129/fail=0、rc 全 0、`n_bad 0`、`n_scri
 ⇒ shim 污染面在**判定层恰好 1 条、耗时层 82 条但不影响判定**，非系统性判据失效。
 链 `…→19cff76→e97e3af→a22a1a2→cb53d4a`。第六段及两次补记均为纯文档提交（零代码），
 详见当日日志。
+
+---
+
+## r175 · CI 真验证收口：判据口径改为可复现（用户拍板）
+
+r174 把三真实 repo 的 bootstrap 接进 CI 后，3.12/3.13 全量仍各红同一组两项。
+其中零契约 F3 的根因不是产品、也不是 bootstrap，而是**判据口径本身不可复现**：
+
+- `probe_zero_discrimination.py::json_inventory()` 用 `ROOT.rglob("*.json")` 取分母，
+  把本机被 `.gitignore` 忽略的 1197 份 `data/rea` 运行产物算进全仓 1280 份；
+- 存档 `coverage_scripts = 29/1280 = 0.0227`；
+- CI 是干净 checkout（版本控制内仅 56 份 JSON），实算 `29/56 = 0.5179`，
+  同一份存档在两处读出不同覆盖率 ⇒ 本地绿、CI 红。
+
+用户拍板「改为可复现口径」后：
+
+- 分母改为 `git ls-files -z -- '*.json'` 的版本控制内源码面；git 失败 / 空集合
+  fail-closed，不造占位快照、不把运行产物当证据（第 122 条）；
+- 存档 B 账户与 `derived.scan_coverage` 改为 `0.5179`，`verdict` 文案同步为 29/56；
+- closure 两条随口径同步：`b1` 阈值 `>=1000` → `>=50`（守的仍是第 57 条「空集合不能
+  当分母」）、`b4_coverage_small` → `b4_coverage_strict_subset` 且条件 `0<coverage<1`
+  （守的仍是「扫描面是真子集」）；189–192 存档、192 尺子、`aether/`、`§183` 一律不动；
+- 五份互钉契约的硬编码断言同步（B1/B4/B5/B7、E10、D19），旁挂存档用各自生产脚本
+  重算；互引用存档的循环 hash 链按 r137 既有归一机制登记合法旧值，**不做自豁免**；
+- 结论方向不变：192 B 账的 0/28 仍是判据自锁下的构造必然，不报收益。
+
+另一个红项是 `contract_spec_extract_test.py` 硬编码依赖人工留在临时目录的
+`se_fix_src.txt` / `se_bug_src.txt`；改为从 bootstrap 锚 repo 的同一 commit 对现场
+提取，CI 干净环境不再假红。3.9 job 在 `ubuntu-latest`（26.04）无 3.9 预编译，
+单独钉 `ubuntu-22.04`，不删 job、不 `continue-on-error`。

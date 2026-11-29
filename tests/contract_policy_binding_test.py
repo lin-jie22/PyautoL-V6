@@ -247,7 +247,8 @@ def conditions(d: Dict[str, Any]) -> Dict[str, bool]:
     V["D16"] = chk["positive_extractor_has_teeth"] is True
     V["D17"] = chk["positive_n"] == 3
     V["D18"] = chk["coverage_unchanged"] is True
-    V["D19"] = chk["coverage_scripts_live"] == chk["coverage_scripts_saved"] == 0.0227
+    #: r175：分母改为 git 版本控制内 JSON，覆盖率 29/56=0.5179。
+    V["D19"] = chk["coverage_scripts_live"] == chk["coverage_scripts_saved"] == 0.5179
     V["D20"] = chk["self_archive_suffix"] == ".jsonl"
     V["D21"] = chk["self_archive_not_json"] is True
     V["D22"] = chk["n_banned"] == 0
