@@ -4,8 +4,13 @@
 反证组证明断言不是死代码、判据不自证、synthetic 不冒充 real。
 """
 import ast
+import contextlib
+import io
+import json
 import sys
+import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import aether.synthetic_bug_pipeline as P
@@ -111,11 +116,25 @@ def main():
        all(i.get("search_boundary") and "remaining_unknowns" in i
            for i in rep["items"]))
 
-    print("--- F 默认零漂移（不进 CLI/老 producer）---")
+    print("--- F 默认零漂移（r177 接线后：仅显式子命令，evolve/老 producer 仍零引用）---")
     cli_src = (Path(__file__).resolve().parent.parent / "aether" / "cli.py").read_text()
-    ck("F1 cli.py 零引用 synthetic_bug_pipeline",
-       "synthetic_bug_pipeline" not in cli_src)
     evo_src = (Path(__file__).resolve().parent.parent / "aether" / "synthesize.py").read_text()
+    #: ⛔ r177：F1 从「零引用」升级为「只被显式 cmd_repair_synthetic 引用」。
+    #:    绝不删断言降强度——把「模块名出现在哪个函数里」用 AST 钉死：
+    #:    除 cmd_repair_synthetic 外，cli.py 其余部分不得引用该模块。
+    cli_tree = ast.parse(cli_src)
+    ref_funcs = []
+    for node in ast.walk(cli_tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            hit = any(
+                (isinstance(x, ast.ImportFrom) and (x.module or "") == "synthetic_bug_pipeline")
+                or (isinstance(x, ast.Call) and isinstance(x.func, ast.Name)
+                    and x.func.id == "synthesize_and_repair")
+                for x in ast.walk(node))
+            if hit:
+                ref_funcs.append(node.name)
+    ck("F1 cli.py 仅 cmd_repair_synthetic 引用合成闭环（他处零引用）",
+       ref_funcs == ["cmd_repair_synthetic"], str(ref_funcs))
     ck("F2 synthesize.py 零引用 synthetic_bug_pipeline",
        "synthetic_bug_pipeline" not in evo_src)
 
@@ -123,6 +142,35 @@ def main():
     g_rep = P.synthesize_and_repair(NO_GEN)
     ck("G1 无生成器零检查不假报", g_rep["n_checked"] == 0 and g_rep["n_found"] == 0,
        str(g_rep["unknowns"]))
+
+    print("--- H r177 CLI 接线（调用点 + 真跑，不是只注册了子命令）---")
+    import aether.cli as cli_mod
+    # H0 分派表有这个子命令，且指向 cmd_repair_synthetic（行为面之外先钉静态接线）
+    ck("H0 CLI 分派表注册 repair-synthetic → cmd_repair_synthetic",
+       "repair-synthetic" in cli_src and "cmd_repair_synthetic" in cli_src)
+    # H1 真跑 CLI：从健康源命令行跑到闭环产出（skill：测了能跑 != 测了被调用）
+    with tempfile.TemporaryDirectory() as td:
+        src = Path(td) / "healthy.py"
+        src.write_text(TOY, encoding="utf-8")
+        out = Path(td) / "out.json"
+        args = SimpleNamespace(source=str(src), generator="", kinds="stateful,stateful_op",
+                               which=0, max_steps=8, max_runs=200, timeout=10.0,
+                               out=str(out))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = cli_mod.cmd_repair_synthetic(args)
+        cli_rep = json.loads(buf.getvalue())
+    ck("H1 cmd_repair_synthetic 真跑 rc=0 且闭环有产出",
+       rc == 0 and cli_rep["n_checked"] > 0 and cli_rep["n_repaired"] > 0,
+       f"rc={rc} n_checked={cli_rep.get('n_checked')} n_repaired={cli_rep.get('n_repaired')}")
+    # H2 口径不可伪造：CLI 入口跑出来的 bug_origin 仍恒 synthetic
+    ck("H2 CLI 产物 bug_origin 仍 synthetic（无参数可改 real）",
+       cli_rep["bug_origin"] == "synthetic"
+       and all(i["bug_origin"] == "synthetic" for i in cli_rep["items"]))
+    # H3 fail-closed：--source 不是文件 → rc=2，不静默成功
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        rc_bad = cli_mod.cmd_repair_synthetic(SimpleNamespace(source="/nonexistent/xx.py"))
+    ck("H3 --source 非文件 fail-closed rc=2", rc_bad == 2, str(rc_bad))
 
     print("\n结果：%d 项失败" % len(FAILS))
     for f in FAILS:

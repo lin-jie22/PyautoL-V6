@@ -12350,3 +12350,31 @@ commit `a957d0b` 推送后 CI run `46249773787`：3.12/3.13 全绿（r175 收口
 ⛔ 不动：`contract_packaging_test.py` 的 `MIN_PYTHON=(3,11)` 本就是 3.11（tomllib），
 与下沉后声明一致；`/tmp` fixture、零契约存档、r175 全部改动零触碰。
 结论：这是**产品语义变更**（承认真实下限），不是判据自锁，也不报任何能力收益。
+
+### r177 · 接线落地合成闭环：显式子命令 `repair-synthetic`（2026-11-30）
+
+立项取证（只读取证报告 `V6-生产端到端立项取证-真正卡点-20261130.md`）确认：
+「生产端到端真实修复 = 0」是**目标/能力结构性错配**，不是接线问题——`cmd_evolve`
+是基因组/技能进化系统、判据是 characterization 行为快照，从设计上就不修真实 bug；
+唯一端到端闭环 `synthetic_bug_pipeline.synthesize_and_repair` 此前生产零调用。
+用户拍板方向 **A「接线落地闭环」**：把已有正证闭环从契约测试搬到生产可跑入口。
+
+改动（2 文件，零判据语义变更）：
+- `aether/cli.py`：新增显式子命令 `repair-synthetic`（`cmd_repair_synthetic`），
+  入参 `--source`(健康源码路径，gold 唯一来源) / `--generator` / `--kinds` /
+  `--which` / `--max-steps` / `--max-runs` / `--timeout` / `--out`；
+  `bug_origin` 恒 `synthetic`，无任何参数可改写为 real；退出码只表示命令成败，
+  「有没有修好」看产物 JSON 的 `n_f2p`/`n_found`/`n_repaired`。
+  ⛔ 独立子命令，**不进 evolve 默认路径**（`cmd_evolve` 零引用）。
+- `tests/contract_synthetic_bug_pipeline_test.py`：F1 从「cli.py 零引用」**升级**为
+  「仅 `cmd_repair_synthetic` 引用、他处零引用」的 AST 强断言（删断言=降强度，不做）；
+  新增 H 组——H0 分派表注册、H1 CLI 真跑有产出、H2 bug_origin 不可伪造、H3 非文件 fail-closed。
+  只读取证证明 F1 非恒真（接线后 `ref_funcs=['cmd_repair_synthetic']`，模拟接线前为 `[]`）。
+
+真跑冒烟（非契约自证）：真实 boltons `f1034b0:iterutils.py` 健康源、`lstrip_iter`
+生成器 → `n_checked=2 / n_f2p=2 / n_found=2 / n_repaired=2`，逐 item 独立对拍
+`independent_eq_healthy=True`，`bug_origin=synthetic`。
+
+⛔ 口径诚实：这是**合成 bug 端到端修复机制**的生产可跑入口，证明「机制可从命令跑到」，
+**不宣称**「自动修复真实历史 bug」（原料稀缺 r171 已证：99.4% fn_eq、F2P=0）。
+端到端真实修复仍 0，不改变；不报能力收益。方向 B（攻判据侧 F2P）须另行拍板。

@@ -686,6 +686,48 @@ def cmd_discover(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_repair_synthetic(args: argparse.Namespace) -> int:
+    """r177 接线：合成 bug 闭环端到端（独立子命令，不进 evolve 默认路径）。
+
+    ⛔⛔ 口径硬边界（与 `synthetic_bug_pipeline` 模块头逐字一致，不可越）：
+        1. bug 由合成算子造、`bug_origin` 恒 `"synthetic"`，**不是**真实历史 bug；
+           命令没有任何参数能把它改成 real。本入口证明「端到端修复机制可从生产
+           命令跑到」，**不宣称**「自动修好了真实世界的 bug」。
+        2. 源码与判据来自 `--source` 指向的健康源；gold 由健康源实跑取得。
+        3. `repaired=True` 还要求独立沙箱行为对拍 patch==healthy（排除判据自证）。
+    ⛔ 退出码只表示命令执行成败（第 102 条）；「有没有修好」看产物 JSON 的
+       `n_f2p` / `n_found` / `n_repaired` 与逐 item 的 `independent_eq_healthy`。
+    """
+    from pathlib import Path as _Path
+    from .synthetic_bug_pipeline import synthesize_and_repair
+    src_path = _Path(str(getattr(args, "source", "") or ""))
+    if not src_path.is_file():
+        print(f"⛔ --source 不是文件：{src_path}", file=sys.stderr)
+        return 2
+    try:
+        source = src_path.read_text(encoding="utf-8")
+        kinds = tuple(x.strip() for x in (
+            getattr(args, "kinds", "stateful,stateful_op") or
+            "stateful,stateful_op").split(",") if x.strip())
+        rep = synthesize_and_repair(
+            source,
+            generator=(getattr(args, "generator", "") or None),
+            kinds=kinds,
+            which=int(getattr(args, "which", 0) or 0),
+            max_steps=int(getattr(args, "max_steps", 8) or 8),
+            max_runs=int(getattr(args, "max_runs", 200) or 200),
+            timeout=float(getattr(args, "timeout", 10.0) or 10.0))
+    except (ValueError, OSError) as exc:
+        print(f"⛔ repair-synthetic 入口失败：{exc}", file=sys.stderr)
+        return 2
+    print(json.dumps(rep, ensure_ascii=False, indent=2))
+    out = str(getattr(args, "out", "") or "")
+    if out:
+        _Path(out).write_text(json.dumps(rep, ensure_ascii=False, indent=2),
+                              encoding="utf-8")
+    return 0
+
+
 def _fact_verifier(note) -> tuple:
     """记忆提升的**对抗验证器**：职责是尽力证伪，不是确认。
 
@@ -2873,6 +2915,18 @@ def build_parser() -> argparse.ArgumentParser:
     dc.add_argument("--max-cands", default="400")
     dc.add_argument("--max-runs", default="200")
     dc.add_argument("--out", default="", help="产物 JSON 路径（判据看此文件，不是退出码）")
+    rs = _sub("repair-synthetic",
+              help="合成 bug 闭环端到端（独立账本；bug_origin 恒 synthetic，不宣称修真实 bug）")
+    rs.add_argument("--source", required=True,
+                    help="健康源码文件路径（gold 从此实跑取得，不是人工注入）")
+    rs.add_argument("--generator", default="",
+                    help="目标生成器函数名（留空=全部能建判据的）")
+    rs.add_argument("--kinds", default="stateful,stateful_op")
+    rs.add_argument("--which", default="0")
+    rs.add_argument("--max-steps", default="8")
+    rs.add_argument("--max-runs", default="200")
+    rs.add_argument("--timeout", default="10.0")
+    rs.add_argument("--out", default="", help="产物 JSON 路径（判据看此文件，不是退出码）")
     m = _sub("memory", help="记忆库：读数 / 换嵌入后全量重算 / 补记账")
     ms = m.add_subparsers(dest="memory_cmd", required=True)
     ms.add_parser("show", help="打印记忆库完整性读数")
@@ -3259,6 +3313,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "synth": cmd_synth,
         "sideeffect": cmd_sideeffect,
         "discover": cmd_discover,
+        "repair-synthetic": cmd_repair_synthetic,
         "memory": cmd_memory,
         "evolve": cmd_evolve,
         "caps": cmd_caps,
