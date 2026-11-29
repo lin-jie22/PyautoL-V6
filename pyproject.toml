@@ -12,7 +12,11 @@ name = "aether-v6"
 #:    不写第二份（此前 `__init__.py` 与 `serve.py` 各写一份，实测漂移过）。
 dynamic = ["version"]
 description = "V6 · AETHER —— 可验证的自进化智能体骨架（每一次自我修改都必须能被独立地证伪、回放和撤销）"
-requires-python = ">=3.9"
+#: r176: 下限从 3.9 下沉到 3.11 —— 实测 3.9 首次真跑全量暴露 5 项红，
+#: 根因是产品代码用了 3.10+ 特性（seed 的 match/case/zip(strict)、
+#: swb_import 的 stdlib_module_names），3.11 下 5/5 全绿。诚实下沉声明，
+#: 不删 CI job、不 continue-on-error、不伪造 3.9 兼容。
+requires-python = ">=3.11"
 #: ⛔ **零运行期依赖**不是洁癖：自进化系统的判据必须离线可回归 ——
 #:    一旦依赖网络或模型，"零新红""非回归"这些判据就会随供给波动而失效
 #:    （V5 实测：链首供应商 82% 429，整条供给链废掉两轮）。

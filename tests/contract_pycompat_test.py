@@ -1,30 +1,28 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""契约：`requires-python = ">=3.9"` 是**声明的下限**，必须真能跑。
+"""契约：`requires-python = ">=3.11"` 是**声明的下限**，必须真能跑。
 
 ═══ 为什么需要这份 ═══
 
-`pyproject.toml` 写了 `requires-python = ">=3.9"`，CI 也真的在 3.9 上跑全套。
-但"在 3.9 上跑"不等于"每条代码路径都能在 3.9 上执行"——实测抓到的两个：
+`pyproject.toml` 写了 `requires-python = ">=3.11"`，CI 也真的在 3.11 上跑全套。
+但"在 3.11 上跑"不等于"每条代码路径都能在 3.11 上执行"——r176 实测：
 
-  · `tests/contract_commit_verdict_test.py` 的 f-string 表达式里带 `\\"`
-    ⇒ 3.11- **SyntaxError**（PEP 701 到 3.12 才放开）；
-  · `scripts/ext_upper.py` 的 `spec: dict | None` ⇒ 3.9 **导入即崩**
-    （`TypeError: unsupported operand type(s) for |: 'type' and 'NoneType'`）。
-    而这个模块是 `contract_serve_test.py` 热装载的**产品文件**，于是 3.9 上
-    它的 I 组 6 条全红，报的却是"清单没装载上任何能力"—— 真因藏在三个下游。
+  · f-string 表达式里带反斜杠（如 `f"{\\"a\\"}"`）⇒ 3.11 **SyntaxError**
+    （PEP 701 到 3.12 才放开）；`ast.parse(feature_version=(3,11))` 抓不到，
+    因为宿主解释器若是 3.12/3.13 会按新语法放行 ⇒ 必须用真 3.11 执行。
+  · 旧的 3.9 下限是**假绿**：3.9 首次真跑全量暴露 5 项红（seed 的
+    match/case/zip(strict)、swb_import 的 stdlib_module_names），本机
+    3.11.15 实跑 5/5 全绿 ⇒ 下限诚实下沉到 3.11，不删 job 不豁免。
 
-⛔ `ast.parse(src, feature_version=(3, 9))` **抓不到**这两类：
-   `feature_version` 只管"这个版本有没有这个语法特性"，覆盖不了 f-string
-   解析器的差异，也完全不看注解的**运行时求值**。
-   ⇒ 唯一可靠的判据是**用真实的最低版本解释器去执行**。
+⛔ 唯一可靠的判据是**用真实的最低版本解释器去执行**，不看静态 AST 的放行。
 
 本契约分两层：
-  A 组（静态、任何解释器都能跑）：注解位置用了 `X | Y` 却没写
-     `from __future__ import annotations` ⇒ 在 3.9 上是运行期 TypeError。
-     （只扫"注解位置"，不是全仓 grep `|` —— 那会误伤 `a | b` 的位运算。）
-  B 组（真实解释器）：找到 3.9 就逐个 `import aether.*`；找不到就**显式跳过
-     并记账**，不假装验过（第 145 条）。
+  A 组（静态、任何解释器都能跑）：全仓 `.py` 必须能被当前解析器解析
+     （A1b，覆盖缺口不许算绿）；注解位置 `X | Y` 统一 future import 作为
+     跨版本卫生保留（3.11 起 PEP 604 已原生支持，不再是兼容性硬约束）。
+  B 组（真实 3.11 解释器）：找到 3.11 就逐个 `import aether.*`，并用
+     f-string 反斜杠反证探针能抓 SyntaxError；找不到就**显式跳过并记账**，
+     不假装验过（第 145 条）。
 """
 import ast
 import json
@@ -124,17 +122,17 @@ def _py_files():
 
 # ══ B 组：真实最低版本解释器 ═══════════════════════════════════════
 
-def find_py39() -> str:
-    """找一个**真实是 3.9** 的解释器；没找到返回空串。
+def find_py_min() -> str:
+    """找一个**真实是 3.11**（声明下限）的解释器；没找到返回空串。
 
-    ⛔ 不许拿 `python3` 猜版本：本机 `python3` 可能就是 3.13。
+    ⛔ 不许拿 `python3` 猜版本：本机 `python3` 可能就是 3.13 或 3.9。
        每个候选都要跑一次 `-c print(version)` 核对，对齐"发现不等于存在"。
     """
-    cands = [os.environ.get("V6_PY39", "").strip(), "python3.9",
-             "/usr/bin/python3.9", "/usr/local/bin/python3.9",
-             "/opt/homebrew/bin/python3.9",
-             #: macOS 自带的 `/usr/bin/python3` 常常正是 3.9（本机就是这样）
-             "/usr/bin/python3"]
+    cands = [os.environ.get("V6_PY311", "").strip(), "python3.11",
+             "/usr/bin/python3.11", "/usr/local/bin/python3.11",
+             "/opt/homebrew/bin/python3.11",
+             #: 用户级安装（pyenv/pip --user）；不硬编码用户名
+             str(Path.home() / ".local" / "bin" / "python3.11")]
     for c in cands:
         if not c:
             continue
@@ -147,7 +145,7 @@ def find_py39() -> str:
                 capture_output=True, text=True, timeout=60)
         except (OSError, subprocess.SubprocessError):
             continue
-        if (r.stdout or "").strip() == "3.9":
+        if (r.stdout or "").strip() == "3.11":
             return p
     return ""
 
@@ -198,8 +196,8 @@ def main() -> int:
             continue
         for ln, txt in got:
             hits.append(f"{p.relative_to(ROOT)}:{ln} `{txt[:50]}`")
-    ck("A1 ⛔ 没有'注解里用 X|Y 却没写 future import'的文件"
-       "（3.9/3.10 上会 TypeError: unsupported operand |）",
+    ck("A1 注解里用 X|Y 的文件都写了 future import"
+       "（卫生约束；3.11 起 PEP 604 原生支持，不再是硬兼容门槛）",
        not hits, "; ".join(hits[:4]) or f"{len(files)} 个文件全部干净"
        + (f"（{len(unparsable)} 个无法解析，见 A1b）" if unparsable else ""))
     #: ⛔ 无法解析的文件不能静默算作"干净"：`scan_pep604` 返回 None 是
@@ -229,48 +227,48 @@ def main() -> int:
         ck("A3 对照：带 future import 的原文件 ⇒ 不命中（A2 因此不是恒真）",
            scan_pep604(ext) == [], f"命中={scan_pep604(ext)}")
 
-    # ── B 组：真实 3.9 解释器 ─────────────────────────────────────
-    print("\n【B】真实 3.9 解释器：能 import 整个包（不是'语法能过'）")
-    py39 = find_py39()
+    # ── B 组：真实 3.11 解释器（声明下限）──────────────────────────
+    print("\n【B】真实 3.11 解释器：能 import 整个包（不是'语法能过'）")
+    py_min = find_py_min()
     mods = sorted("aether." + p.stem
                   for p in (ROOT / "aether").glob("*.py") if p.stem != "__init__")
     ck("B0 包里有足够多的模块可验（否则本组空转）", len(mods) >= 10,
        f"{len(mods)} 个")
 
-    if not py39:
-        sk("B1–B3 真实 3.9 下整个包可导入",
-           "本机找不到 3.9 解释器（可设 V6_PY39 指定）；"
+    if not py_min:
+        sk("B1–B3 真实 3.11 下整个包可导入",
+           "本机找不到 3.11 解释器（可设 V6_PY311 指定）；"
            "⛔ 这不是通过，是没验")
     else:
-        print(f"  （用 {py39}）")
-        bad, err = import_under(py39, mods, ROOT)
-        ck(f"B1 ⛔ {py39} 下 {len(mods)} 个模块全部导入成功"
+        print(f"  （用 {py_min}）")
+        bad, err = import_under(py_min, mods, ROOT)
+        ck(f"B1 ⛔ {py_min} 下 {len(mods)} 个模块全部导入成功"
            f"（TypeError/ImportError 都会在这里现形）",
            not bad, "; ".join(bad[:3]) or f"{len(mods)} 个全部 OK")
         #: ⛔ 反证：探针本身必须能报出失败。否则 B1 的"全绿"可能只是
         #:    探针把异常吞了（`import_under` 返回的是空列表）。
-        bad2, _e2 = import_under(py39, ["aether.__no_such_module__"], ROOT)
+        bad2, _e2 = import_under(py_min, ["aether.__no_such_module__"], ROOT)
         ck("B2 ⛔⛔ 反证：故意导入一个不存在的模块 ⇒ 探针必须报出来"
            "（否则 B1 是恒真）",
            len(bad2) == 1 and "no_such_module" in bad2[0], str(bad2)[:160])
-        #: ⛔ 第二层反证：探针必须能抓 `TypeError`（不是只抓 ImportError）。
-        #:    造一个真用了 `dict | None` 且没写 future import 的模块，在 3.9
-        #:    下 import 它 ⇒ 必须出现 `TypeError` 且提到 `unsupported operand`。
+        #: ⛔ 第二层反证：探针必须能抓 `SyntaxError`（不是只抓 ImportError）。
+        #:    r176 下限从 3.9 下沉到 3.11：旧样本 `dict | None` 在 3.11 已
+        #:    合法（PEP 604），不再能当反证。改用 f-string 表达式内反斜杠——
+        #:    3.11 下 import 它必现 SyntaxError（PEP 701 到 3.12 才放开）。
         with tempfile.TemporaryDirectory() as td:
-            bad3, _e3 = import_under(py39, ["probe604"], Path(td))
+            bad3, _e3 = import_under(py_min, ["probe_fs"], Path(td))
             #: 先把夹具写进那个临时目录再跑一次（上一步用作"目录里没东西"的
-            #: 对照：必须是 ImportError 而不是 TypeError，两者不许混）。
-            (Path(td) / "probe604.py").write_text(
-                "def f(spec: dict | None = None) -> dict:\n"
-                "    return {}\n", encoding="utf-8")
-            bad4, _e4 = import_under(py39, ["probe604"], Path(td))
-        ck("B3 ⛔⛔ 反证：`dict | None` 且无 future import ⇒ 3.9 下必须 "
-           "TypeError（不是 ImportError，两者不许混）",
-           len(bad4) == 1 and "TypeError" in bad4[0]
-           and "unsupported operand" in bad4[0], str(bad4)[:200])
-        ck("B4 对照：同样 import 一个**不存在**的模块 ⇒ 报的是 ImportError"
-           "（B3 因此不是'什么都报 TypeError'）",
-           len(bad3) == 1 and "ImportError" in bad3[0]
+            #: 对照：必须是 ImportError 而不是 SyntaxError，两者不许混）。
+            (Path(td) / "probe_fs.py").write_text(
+                'VALUE = f"{\\"a\\"}"\n', encoding="utf-8")
+            bad4, _e4 = import_under(py_min, ["probe_fs"], Path(td))
+        ck("B3 ⛔⛔ 反证：f-string 表达式内反斜杠 ⇒ 3.11 下必须 "
+           "SyntaxError（不是 ImportError，两者不许混）",
+           len(bad4) == 1 and "SyntaxError" in bad4[0]
+           and "backslash" in bad4[0], str(bad4)[:200])
+        ck("B4 对照：目录里没有该模块 ⇒ 报的是 ImportError"
+           "（B3 因此不是'什么都报 SyntaxError'）",
+           (len(bad3) == 1 and "ImportError" in bad3[0])
            or "ModuleNotFoundError" in (bad3[0] if bad3 else ""),
            str(bad3)[:160])
 
@@ -284,7 +282,7 @@ def main() -> int:
         for f in FAILS:
             print(f"   - {f}")
         return 1
-    print(f"✅ 全部通过（{N[0]} 项）：注解层与真实 3.9 都过得去")
+    print(f"✅ 全部通过（{N[0]} 项）：注解层与真实 3.11 下限都过得去")
     return 0
 
 

@@ -12312,3 +12312,41 @@ r174 把三真实 repo 的 bootstrap 接进 CI 后，3.12/3.13 全量仍各红�
 `se_fix_src.txt` / `se_bug_src.txt`；改为从 bootstrap 锚 repo 的同一 commit 对现场
 提取，CI 干净环境不再假红。3.9 job 在 `ubuntu-latest`（26.04）无 3.9 预编译，
 单独钉 `ubuntu-22.04`，不删 job、不 `continue-on-error`。
+
+### r176 · 声明下限 3.9 → 3.11：3.9 job 首次真跑全量暴露的存量兼容性红
+
+commit `a957d0b` 推送后 CI run `46249773787`：3.12/3.13 全绿（r175 收口达成），
+3.9 档首次越过 setup-python 与 bootstrap、真正跑到全量，暴露 **5 项红**
+（pass=132 fail=5 skip=2）。逐项取证后确认：**全部是 r175 改动之外的存量 3.9
+兼容性问题**，与判据口径/零契约重算无关。用户拍板「下沉声明到 3.11」。
+
+| 根因 | 红项 | 3.11 实测 |
+|---|---|---|
+| 2 个 seed `task.py` 用 `match/case` + `zip(strict=True)`（r152 引入，均为 3.10+ 语法） | pycompat A1b、seeds B1/F3、truncation C4（部分） | 3.11 可解析可运行 |
+| `scripts/swb_import.py:107` 用 `sys.stdlib_module_names`（3.10+），3.9 下为空 ⇒ 分类 fail-closed 落 `other_unknown` | import_failure B06/B24/C4 | 3.11 有该属性 |
+| alias_demote H2/H3（CI 红、本地 3.9 不复现） | 随 CI bootstrap repo 状态/解释器差异 | 3.11 本机 rc=0 |
+
+本机 3.11.15 对 5 份失败契约全部 rc=0（5/5 全绿）；核心包 61 模块在 3.11 下
+全部 import 成功。⇒ 3.9 声明是**假绿**：CI 长期在 setup-python 阶段就红，从没真正
+验过 3.9 全量。诚实做法是下沉声明，不是删 job / `continue-on-error` / 伪造兼容。
+
+改动（3 文件，判据语义只在 pycompat 反证样本上随下限翻转）：
+- `pyproject.toml`：`requires-python >=3.9` → `>=3.11`；
+- `.github/workflows/verify.yml`：矩阵 3.9 → 3.11，去掉 22.04 特判（3.11 在
+  ubuntu-latest 有预编译），仍用真下限档守声明、不删 job 不豁免；
+- `tests/contract_pycompat_test.py`：`find_py39` → `find_py_min`（找真 3.11），
+  B 组反证样本从 `dict | None`（3.11 已合法、会失效）改为 **f-string 表达式内
+  反斜杠**（3.11 SyntaxError，PEP 701 到 3.12 才放开）——这是契约⑥「红测试
+  反证项在版本变更后必须翻转」的直接应用，不降判据强度；A1 注解检查降级为
+  卫生约束叙述（3.11 起 PEP 604 原生支持）。
+
+⛔ `aether/check.py` 曾试着同步版本闸注释里的 requires-python 叙述，随即发现该
+文件被三份互钉存档（policy_binding / selftest_evidence / signature_impostor，r137）
+以 hash 钉死 ⇒ 全量 F1/F3/D37 红。为一行叙述去动三份存档 + 循环 hash 链不划算，
+且那行注释讲的是**历史起因**（3.9 上 tomllib 缺失才立 MIN_PYTHON 闸），改写反而是
+篡改史实 ⇒ 已回退，`check.py` 零改动。框架只读契约的 `MIN_PYTHON`，与 pyproject
+无耦合，注释不同步不影响行为。
+
+⛔ 不动：`contract_packaging_test.py` 的 `MIN_PYTHON=(3,11)` 本就是 3.11（tomllib），
+与下沉后声明一致；`/tmp` fixture、零契约存档、r175 全部改动零触碰。
+结论：这是**产品语义变更**（承认真实下限），不是判据自锁，也不报任何能力收益。
