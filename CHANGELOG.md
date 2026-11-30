@@ -63,6 +63,23 @@
   · REA 桥的契约在并发下会**假红**（共享外部资源返回 `timeout`）：
     改为超时跳过该断言并写明"未测"。
 
+### 合成闭环的生产入口与能力边界（r177/r178，2026-11-30）
+
+  · `aether/cli.py` 新增独立子命令 `repair-synthetic`（`cmd_repair_synthetic`）：
+    合成 bug → 建 F2P 判据 → 搜修复 → 逐项独立对拍。`bug_origin` 恒 `synthetic`、
+    无任何参数可改写为 `real`；**不进** `evolve` 默认路径。退出码只表命令成败，
+    修复结果看产物 JSON 的 `n_f2p`/`n_found`/`n_repaired`。
+    真跑冒烟（非契约自证）：boltons `f1034b0:iterutils.py` / `lstrip_iter` →
+    `n_checked=2 / n_f2p=2 / n_found=2 / n_repaired=2`，逐项独立对拍等于健康源。
+  · `tests/contract_synthetic_bug_pipeline_test.py` F1 升级为「仅该命令引用、他处零引用」
+    的 AST 强断言 + H0–H3；`tests/contract_capability_boundary_test.py`（11 项）钉死
+    `cmd_evolve`/`evolution.py` 对修复模块零引用、禁词注入必须转红、README「真修复 0」
+    口径不可被改成能力宣称。
+  · ⛔ **能力边界**：这是合成 bug 闭环的**生产可跑入口**，证明「机制可从命令跑到」，
+    **不宣称**自动修复真实历史 bug。端到端**真实修复仍 0**（判据侧 102/120 恒 0、
+    生成侧 99.4% fn_eq、绕开补丁黑盒不可区分）。本段不新增版本号 —— 不为「发布」
+    伪造 `CODE_VERSION` 的账本语义变更。
+
 ## 已知边界（**没做**或**没验**的事）
 
 | 项 | 状态 |
