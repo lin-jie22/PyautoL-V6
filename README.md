@@ -12412,3 +12412,46 @@ f5f5cd8 拿 F2P，按 §177 经验（5 条真 F2P→3 no_fix+1 elsewhere）端�
 
 ⛔ 本轮（r178）**零产品代码改动、零判据语义变更、零 hash 链触碰**：只新增 1 个契约文件
 （+ 两份只读取证报告在 workspace）。端到端真实修复仍 0，不报能力收益。
+
+### r179 · 放宽「离线可回归」宪法 → e-Otter++ 式 LLM 生成 F2P（2026-12-01）
+
+用户拍板**放宽**「判据必须离线可回归、零第三方依赖」这条地基，按 e-Otter++
+（IBM Research, alphaxiv 2508.06365，TDD-Bench 63% F2P）思路改一版。
+⛔ 放宽的**精确射程**：宪法禁的从来不是"LLM 存在"，而是"判据随供给波动"。
+所以 LLM 只放进**候选生成**侧，判据真伪裁定权一格不让：
+
+- 新增 `aether/llm_f2p.py`（stdlib only、默认 off）：5 种 issue morph 提示 →
+  LLM 生成 `assert fn(<字面量>) == <字面量>` → AST 提取成 V6 原生 `call/expect`
+  判据（非字面量参数/目标不符/形态不对一律 fail-closed）→ critic 只留
+  `classify_failure=="behavior"` 的红（crash/pass 丢弃）→ **纯规则 selector**
+  在缺陷版/surrogate 上双跑，只有"缺陷红 + surrogate 绿"才标 `is_f2p`。
+  surrogate 复用 `synthesize_patch(broken_src, tests)`（签名无 base，看不到答案）
+  —— 对应 e-Otter++ "generated patch as imperfect stand-in"。selector 全程
+  不调用 LLM，模型"自称 F2P"零效力（契约 D1 反证）。
+- 新增 `tests/contract_llm_f2p_test.py`（27 项全绿、0 SKIP）：fail-closed、
+  critic 分类、双跑四种组合、供给失败显式记账、端到端真跑、宪法边界 AST 钉死。
+  契约开发过程自证伪抓到并修复两个真 bug（why 二次归一、非字面量参数）。
+- `aether/cli.py` 新增显式子命令 `generate-f2p`（不进 evolve 默认路径）：
+  `--source/--target/--issue/--surrogate/--model/--out`；surrogate 省略 ⇒
+  fail-closed 记 `surrogate_missing`，**不算 F2P**。r177 F1 契约（cli 仅
+  repair-synthetic 引用合成闭环）保持全绿，不冲突。
+
+**宪法未放宽的部分**（逐条守住）：`pyproject dependencies=[]` 不变
+（packaging A1-A3 全绿）；OllamaProvider 本就是 stdlib urllib、默认 off、
+此前的 LLM 通道；新模块只 import `ast`/`typing`；供给异常显式入 report.errors，
+绝不静默跳过；产物 `origin=llm_generated` 与手写/oracle 区分；`bug_origin`
+口径不动。
+
+**能力边界（诚实，不推翻 r178）**：本轮提升的是**拿到 F2P 判据**的能力
+（卡点②信号源），**不等于**端到端真修复 > 0。判据消费链（3 no_fix + 1
+elsewhere）与绕开补丁鸿沟（合法输入 0 分叉）未被触碰，r178「端到端真修复仍 0」
+口径**继续成立**。本命令是 F2P 生成工具，不是"自动修真 bug 系统"。
+
+**真跑读数**（本机 qwen2.5:14b，toy `add=a-b` 缺陷版 vs `add=a+b` surrogate）：
+`generate-f2p` 5 morph 中 3 个产出可解析候选（2 个 `no_literal_assertion` 被
+fail-closed 记入 errors），critic 3/3 保留行为红，selector 双跑 **3/3 F2P**
+（`bug_red=True sur_green=True`），`origin=llm_generated`。这是"F2P 判据生成"
+的真跑，⛔ 不是端到端真修复（consumer chain 未动）。
+
+⛔ r179 只新增 1 个模块 + 1 个契约 + 1 个 CLI 子命令 + 本文档；不改任何 hash
+钉死文件（内容寻址是固定清单制，新文件不入表），不改判据语义与 runner。

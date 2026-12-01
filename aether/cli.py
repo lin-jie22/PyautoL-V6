@@ -728,6 +728,60 @@ def cmd_repair_synthetic(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_generate_f2p(args: argparse.Namespace) -> int:
+    """LLM 生成 fail-to-pass 测试（e-Otter++ 思路；独立子命令，不进 evolve）。
+
+    ⛔ 宪法放宽的**边界**（用户拍板只放宽"判据随供给波动"这一条）：
+        1. LLM 只产**候选测试源码**；F2P 真伪由现有沙箱在缺陷版/surrogate 上
+           **双跑**裁定，模型自称无效（D1 反证见 contract_llm_f2p）。
+        2. provider 显式构造、供给失败显式记账（`errors`），不静默跳过。
+        3. surrogate 省略 ⇒ fail-closed 记 `surrogate_missing`，不算 F2P。
+        4. 不进 evolve 默认路径；产物 `origin=llm_generated`，与手写/oracle
+           区分。本命令**不宣称**"端到端真修复 > 0"。
+    ⛔ 退出码只表示命令执行成败；能力看产物 JSON 的 `n_f2p` / 逐条 evidence。
+    """
+    from pathlib import Path as _Path
+    from .environment import run_in_sandbox
+    from .llm_f2p import generate_f2p
+    from .providers import OllamaProvider
+
+    src_path = _Path(str(getattr(args, "source", "") or ""))
+    if not src_path.is_file():
+        print(f"⛔ --source 不是文件：{src_path}", file=sys.stderr)
+        return 2
+    target = str(getattr(args, "target", "") or "")
+    if not target:
+        print("⛔ --target 不能为空（生成断言的目标函数名）", file=sys.stderr)
+        return 2
+    surrogate = None
+    sur_path = str(getattr(args, "surrogate", "") or "")
+    if sur_path:
+        p = _Path(sur_path)
+        if not p.is_file():
+            print(f"⛔ --surrogate 不是文件：{p}", file=sys.stderr)
+            return 2
+        surrogate = p.read_text(encoding="utf-8")
+    try:
+        provider = OllamaProvider(model=str(getattr(args, "model", "") or ""))
+        rep = generate_f2p(
+            src_path.read_text(encoding="utf-8"),
+            target,
+            str(getattr(args, "issue", "") or ""),
+            provider,
+            runner=run_in_sandbox,
+            surrogate=surrogate,
+            timeout=float(getattr(args, "timeout", 10.0) or 10.0))
+    except (ValueError, OSError) as exc:
+        print(f"⛔ generate-f2p 入口失败：{exc}", file=sys.stderr)
+        return 2
+    print(json.dumps(rep, ensure_ascii=False, indent=2, default=str))
+    out = str(getattr(args, "out", "") or "")
+    if out:
+        _Path(out).write_text(json.dumps(rep, ensure_ascii=False, indent=2,
+                                         default=str), encoding="utf-8")
+    return 0
+
+
 def _fact_verifier(note) -> tuple:
     """记忆提升的**对抗验证器**：职责是尽力证伪，不是确认。
 
@@ -2927,6 +2981,20 @@ def build_parser() -> argparse.ArgumentParser:
     rs.add_argument("--max-runs", default="200")
     rs.add_argument("--timeout", default="10.0")
     rs.add_argument("--out", default="", help="产物 JSON 路径（判据看此文件，不是退出码）")
+    gf = _sub("generate-f2p",
+              help="LLM 生成 fail-to-pass 测试（e-Otter++ 思路；只产候选、双跑裁定，不进 evolve）")
+    gf.add_argument("--source", required=True,
+                    help="缺陷源码文件路径（在其上跑候选，应红）")
+    gf.add_argument("--target", required=True,
+                    help="目标函数名（生成断言的对象）")
+    gf.add_argument("--issue", default="",
+                    help="问题描述/规格（LLM 生成候选的依据）")
+    gf.add_argument("--surrogate", default="",
+                    help="代理修复源码路径（应绿；省略则 fail-closed 不算 F2P）")
+    gf.add_argument("--model", default="",
+                    help="Ollama 模型名（或 V6_OLLAMA_MODEL 环境变量）")
+    gf.add_argument("--timeout", default="10.0")
+    gf.add_argument("--out", default="", help="产物 JSON 路径（判据看此文件，不是退出码）")
     m = _sub("memory", help="记忆库：读数 / 换嵌入后全量重算 / 补记账")
     ms = m.add_subparsers(dest="memory_cmd", required=True)
     ms.add_parser("show", help="打印记忆库完整性读数")
@@ -3314,6 +3382,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "sideeffect": cmd_sideeffect,
         "discover": cmd_discover,
         "repair-synthetic": cmd_repair_synthetic,
+        "generate-f2p": cmd_generate_f2p,
         "memory": cmd_memory,
         "evolve": cmd_evolve,
         "caps": cmd_caps,
