@@ -12511,3 +12511,5 @@ workspace 报告 `V6-多步prelude通道取证与生成器切口方案-20261204.
 原参数后台重跑 `python3 -m aether.check --json`（不提 `--timeout`、不并发改仓库），
 33m09s：`n_scripts=139 n_runs=141 counts pass=141 fail=0 skip=0 timeout=0
 error=0 ok=true exit_code=0`。提交 hash 以 git log 为准，不在文档内自指。
+CI run `47348232799`（verify）三档 **check (3.11) / (3.12) / (3.13) 全 success**
+（以 jobs API 为准，不取顶层缓存结论）。
