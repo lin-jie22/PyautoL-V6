@@ -35,6 +35,9 @@ from __future__ import annotations
 import ast
 from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence, Tuple
 
+#: 多步 setup 复用 V6 同源抽取层（相对导入：F1 的「零第三方 import」闸不收 level>0）
+from .multistep import extract_setup_prelude
+
 
 class LLMProvider(Protocol):
     """最小供给接口。`OllamaProvider` / `StubProvider` 都满足。"""
@@ -90,6 +93,7 @@ def build_prompt(source: str, target: str, issue: str, morph: str) -> str:
         "要求：输出一个 Python 代码块，只含形如 "
         "`assert 函数名(参数) == 字面量` 或 `assert 函数名(参数) 不等于 ...` "
         "的断言；参数与期望值必须是字面量，不要引用外部变量或文件。"
+        "若需前置状态，可先写 setup 语句（赋值或方法调用），末行写断言。"
         "不要输出解释文字。"
     )
 
@@ -142,6 +146,81 @@ def _literal(node: ast.AST) -> Tuple[bool, Any]:
         return False, None
 
 
+def _parse_multistep(text: str, tree: ast.Module) -> List[Dict[str, Any]]:
+    """从「setup 语句 + 末条属性断言」提取带 prelude 的判据（r180）。
+
+    ⛔ target 不参与匹配：真实 bug 的触发点常在 setup 内部（如 discard →
+    `_get_apparent_index`），断言写的是公开 API；真伪只由双跑裁定。
+    setup 复用 `extract_setup_prelude`（同源 AST，不另写第二份规则），
+    只放行赋值/方法调用形态；import / 星号参数 / 变量实参 / `__` 名字拒收。
+    """
+    scope = "<module>"
+    for n in tree.body:
+        if (isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and any(isinstance(x, ast.Assert) for x in ast.walk(n))):
+            scope = n.name
+            break
+    prelude = extract_setup_prelude(text, scope)
+    if not prelude:
+        return []
+    bindings: set = set()
+    for stmt_src in prelude.values():
+        try:
+            st = ast.parse(stmt_src).body[0]
+        except (SyntaxError, IndexError):
+            return []
+        if not isinstance(st, (ast.Assign, ast.Expr, ast.AugAssign)):
+            return []
+        if isinstance(st, ast.Expr) and not isinstance(st.value, ast.Call):
+            return []
+        if any(isinstance(x, (ast.Import, ast.ImportFrom, ast.Global,
+                              ast.Nonlocal, ast.Lambda)) for x in ast.walk(st)):
+            return []
+        if any(isinstance(x, ast.Name) and x.id.startswith("__")
+               for x in ast.walk(st)):
+            return []
+        if isinstance(st, ast.Assign):
+            for tgt in st.targets:
+                if isinstance(tgt, ast.Name):
+                    bindings.add(tgt.id)
+    if not bindings:
+        return []
+    out: List[Dict[str, Any]] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Assert) or not isinstance(node.test, ast.Compare):
+            continue
+        cmp = node.test
+        if (len(cmp.ops) != 1 or not isinstance(cmp.ops[0], ast.Eq)
+                or len(cmp.comparators) != 1):
+            continue
+        ok, val = _literal(cmp.comparators[0])
+        if not ok:
+            continue
+        left = cmp.left
+        if (not isinstance(left, ast.Call)
+                or not isinstance(left.func, ast.Attribute)
+                or not isinstance(left.func.value, ast.Name)):
+            continue
+        recv = left.func.value.id
+        if recv not in bindings:
+            continue
+        if any(isinstance(a, ast.Starred) for a in left.args):
+            continue
+        if any(kw.arg is None for kw in left.keywords):
+            continue
+        if not all(_literal(v)[0] for v in
+                   list(left.args) + [kw.value for kw in left.keywords]):
+            continue
+        parts = [ast.unparse(a) for a in left.args]
+        parts += [f"{kw.arg}={ast.unparse(kw.value)}" for kw in left.keywords]
+        out.append({"name": f"llm{len(out)}",
+                    "call": f"{recv}.{left.func.attr}({', '.join(parts)})",
+                    "expect": val, "origin": _ORIGIN, "prelude": dict(prelude)})
+        if len(out) >= _MAX_TESTS:
+            break
+    return out
+
+
 def parse_tests(text: str, target: str) -> List[Dict[str, Any]]:
     """从 LLM 输出提取 V6 原生判据 dict；只认字面量 assert，fail-closed。
 
@@ -180,6 +259,12 @@ def parse_tests(text: str, target: str) -> List[Dict[str, Any]]:
                         "expect": val, "origin": _ORIGIN})
         if len(out) >= _MAX_TESTS:
             break
+    #: 多步分支：setup + 属性断言（同一份源码，同源抽取）。与单步并存，
+    #: 老输入没有 setup ⇒ `_parse_multistep` 返回空 ⇒ 逐字零漂移。
+    out.extend(_parse_multistep(src, tree))
+    out = out[:_MAX_TESTS]
+    for i, t in enumerate(out):
+        t["name"] = f"llm{i}"
     if not out:
         raise F2PGenError("no_literal_assertion")
     return out
@@ -216,7 +301,7 @@ def critique(source: str, target: str, issue: str, provider: LLMProvider,
     dropped: List[Dict[str, Any]] = []
     for t in candidates:
         try:
-            ex = runner(source, [t], timeout=timeout)
+            ex = _run_tests(runner, source, [t], timeout)
             why = _why_of(ex.results)
             cls = _classify(why)
         except Exception as exc:  # noqa: BLE001
@@ -243,6 +328,22 @@ def _classify(why: str) -> str:
     if why == "pass":
         return "pass"
     return "unknown"
+
+
+def _run_tests(runner: Callable[..., Any], source: str,
+               tests: Sequence[Dict[str, Any]], timeout: float) -> Any:
+    """把 test 内嵌的 prelude 汇总后透传给 runner（r180）。
+
+    ⛔ 空 prelude 时调用形态逐字保持 `runner(src, tests, timeout=...)`，
+    老契约与历史对拍零漂移；非空才多传一个 `prelude=` 关键字。
+    """
+    merged: Dict[str, str] = {}
+    for t in tests:
+        for k, v in (t.get("prelude") or {}).items():
+            merged.setdefault(k, v)
+    if merged:
+        return runner(source, tests, timeout=timeout, prelude=merged)
+    return runner(source, tests, timeout=timeout)
 
 
 # ──────────────────────────────────────────────────────────────────
@@ -276,7 +377,7 @@ def select_f2p(source: str, surrogate: Optional[str],
     if surrogate:
         for t in candidates:
             try:
-                ex = runner(surrogate, [t], timeout=timeout)
+                ex = _run_tests(runner, surrogate, [t], timeout)
                 passed_on_surrogate[t["name"]] = (ex.rc == 0 and ex.n_passed >= 1
                                                    and not ex.import_error)
             except Exception:  # noqa: BLE001
@@ -285,7 +386,7 @@ def select_f2p(source: str, surrogate: Optional[str],
     selected: List[Dict[str, Any]] = []
     for t in candidates:
         try:
-            ex_bug = runner(source, [t], timeout=timeout)
+            ex_bug = _run_tests(runner, source, [t], timeout)
         except Exception:  # noqa: BLE001
             continue
         bug_red = (ex_bug.n_passed == 0 and _why_of(ex_bug.results) != "pass")

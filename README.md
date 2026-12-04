@@ -12455,3 +12455,59 @@ fail-closed 记入 errors），critic 3/3 保留行为红，selector 双跑 **3/
 
 ⛔ r179 只新增 1 个模块 + 1 个契约 + 1 个 CLI 子命令 + 本文档；不改任何 hash
 钉死文件（内容寻址是固定清单制，新文件不入表），不改判据语义与 runner。
+
+---
+
+### 208. ⛔ **多步 F2P 的真正切口在生成器而非 runner：现有 prelude 通道已能承载真实 bug，接上后仍不产生端到端真修复**（2026-12-04）
+
+═══ 一、过时结论修正 ═══
+
+`V6-扩receiver方案与覆盖量取证-20261202.md` §4 曾写「多步需让 runner 支持
+setup 序列，要动 runner 判据形态（`environment.py` hash 钉死），须专项拍板」——
+已被实测证伪。`environment.py:245-255` 早把 `payload["prelude"]` 在被测源码
+exec 后 exec 进**同一 ns**；`:897-947` 暴露 `run_in_sandbox(..., prelude=...)`
+且仅非空才写 spec 键；`:1097-1110` 的 `verify_source` 从 test 汇总后透传；
+`aether/multistep.py:62-94` 有同源结构型 setup 抽取；
+`tests/multistep_form_check.py:171-239` 的 F 组已用 `IndexedSet` 的 add 循环
+跑真实 runner。⇒ 不需要改 runner、不需要动 hash 钉死链、不需要该项拍板。
+
+═══ 二、改动面 ═══
+
+仅 `aether/llm_f2p.py` 与 `tests/contract_llm_f2p_test.py`：新增
+`_parse_multistep`（复用 `extract_setup_prelude`，输出带 `prelude` 的 test dict）、
+`_run_tests`（仅 prelude 非空才透传 `prelude=`），prompt 加一句 setup 提示；
+单步分支逐字保留。`environment.py` / 判据尺子 / `classify_failure` / surrogate /
+CLI / evolve 主链零改。多步**不按 target 匹配**（真实触发点常在 setup 方法内部，
+如 `discard → _get_apparent_index`），真伪仍只由双跑裁定。
+
+═══ 三、证据 ═══
+
+真实 boltons `64e6430`（401 行最小源码）+ 同源抽取的
+`{"setup_0":"s = IndexedSet(range(10))","setup_1":"s.discard(1)"}`：
+带 prelude 缺陷版 `mismatch got=2 expect=4`、修复版 `pass got=4 expect=4`；
+撤 prelude 两版 `NameError`；去掉 `discard(1)` 两版同为 `got=5`（非 F2P）。
+同一源码经**新生成器路径**（prompt→parse→critic→双跑）端到端：
+`n_generated=1 / n_kept_after_critic=1 / n_f2p=1 / errors=[]`；
+`parse_tests` 从 `no_literal_assertion` 变为 `ok=true n=1`。
+
+═══ 四、契约与反证 ═══
+
+`contract_llm_f2p_test.py` 由 31 项扩到 **41 项**：红阶段 G1–G4 FAIL、
+G6 因 `_parse_multistep` 不存在抛错；绿阶段全绿、0 SKIP。G5 四条拒收
+（变量实参 / import setup / 星号参数 / `!=`）、G6 撤多步分支反证、
+G7 老单步路径无 `prelude` 键逐字零漂移；`F1` 的第三方 import 闸仍全绿
+（相对导入不计入）。验锚 `ok=true repos=3 diffs=[]`。
+
+═══ 五、边界 ═══
+
+⛔ `1/1` 是**有意选择的正样本存在性证明，不是命中率**；47 条多步静态命中
+仍是上界，跨仓库多步可达率未测。扩 receiver 单步的 0 与多步的 1 是不同口径，
+不可相减或合并。本轮只把多步 F2P 判据从不可达变为可达；判据消费链与绕开
+补丁鸿沟未动，**端到端真实修复仍 0**。旧扩 receiver 报告 §4 今后必须连同
+workspace 报告 `V6-多步prelude通道取证与生成器切口方案-20261204.md` §3 成对引用。
+
+═══ 六、全量收口 ═══
+
+原参数后台重跑 `python3 -m aether.check --json`（不提 `--timeout`、不并发改仓库），
+33m09s：`n_scripts=139 n_runs=141 counts pass=141 fail=0 skip=0 timeout=0
+error=0 ok=true exit_code=0`。提交 hash 以 git log 为准，不在文档内自指。

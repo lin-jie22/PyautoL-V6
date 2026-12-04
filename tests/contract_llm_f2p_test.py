@@ -160,6 +160,73 @@ def main():
     ck("F4 origin 常量不可由参数改写",
        'origin="llm_generated"' in mod_src or '_ORIGIN = "llm_generated"' in mod_src)
 
+    # ── G 组：多步 prelude 通道（r180，runner 零改）──────────────
+    print("--- G 多步 prelude：setup + 末条断言 ---")
+    MS_SRC = "s = Bag(range(10))\ns.discard(1)\nassert s.index(5) == 4\n"
+    #: 自包含 toy 复刻 64e6430 的形态：删除后游标未回退 ⇒ index 偏 2
+    MS_BROKEN = ("class Bag:\n"
+                 "    def __init__(self, xs): self._xs = list(xs)\n"
+                 "    def discard(self, x):\n"
+                 "        self._xs.remove(x)\n"
+                 "        self._cursor = 2\n"
+                 "    def index(self, x):\n"
+                 "        return self._cursor if hasattr(self, '_cursor') else self._xs.index(x)\n")
+    MS_FIXED = ("class Bag:\n"
+                "    def __init__(self, xs): self._xs = list(xs)\n"
+                "    def discard(self, x): self._xs.remove(x)\n"
+                "    def index(self, x): return self._xs.index(x)\n")
+    try:
+        ts_ms = M.parse_tests(MS_SRC, "_bogus_target")
+    except M.F2PGenError:
+        ts_ms = []
+    ck("G1 多步解析出 call+prelude，断言不进 prelude",
+       len(ts_ms) == 1 and ts_ms[0]["call"] == "s.index(5)"
+       and ts_ms[0]["expect"] == 4 and len(ts_ms[0].get("prelude") or {}) == 2
+       and all("assert" not in v for v in ts_ms[0].get("prelude", {}).values()),
+       str(ts_ms))
+    if not ts_ms:
+        ck("G2 真实双跑 ⇒ 多步 F2P", False, "G1 未产出判据")
+        ck("G3 撤 prelude ⇒ 非 F2P", False, "G1 未产出判据")
+        ck("G4 去 discard ⇒ 非 F2P", False, "G1 未产出判据")
+    else:
+        sel_ms = M.select_f2p(MS_BROKEN, MS_FIXED, ts_ms, runner=run_in_sandbox)
+        ck("G2 真实双跑 ⇒ 多步 F2P", sel_ms["n_f2p"] == 1
+           and sel_ms["selected"][0]["bug_red"]
+           and sel_ms["selected"][0]["surrogate_green"], str(sel_ms["selected"]))
+        no_pl = [{k: v for k, v in ts_ms[0].items() if k != "prelude"}]
+        sel_no_pl = M.select_f2p(MS_BROKEN, MS_FIXED, no_pl, runner=run_in_sandbox)
+        ck("G3 撤 prelude ⇒ 两版 raise、非 F2P", sel_no_pl["n_f2p"] == 0
+           and bool(sel_no_pl["selected"])
+           and all(not r["surrogate_green"] for r in sel_no_pl["selected"]),
+           str(sel_no_pl["selected"]))
+        ts_nodiscard = [dict(ts_ms[0], prelude={
+            "setup_0": "s = Bag(range(10))", "setup_1": "pass"})]
+        sel_nd = M.select_f2p(MS_BROKEN, MS_FIXED, ts_nodiscard,
+                              runner=run_in_sandbox)
+        ck("G4 去 discard ⇒ 两版同红、非 F2P", sel_nd["n_f2p"] == 0,
+           str(sel_nd["selected"]))
+    for bad_ms, label in [
+        ("s = Bag(range(10))\ns.discard(1)\nassert s.index(x) == 4\n", "var_arg"),
+        ("import os\ns = Bag(range(10))\nassert s.index(5) == 4\n", "import_setup"),
+        ("s = Bag(range(10))\nassert s.index(*[5]) == 4\n", "star_arg"),
+        ("s = Bag(range(10))\ns.discard(1)\nassert s.index(5) != 4\n", "noteq"),
+    ]:
+        try:
+            M.parse_tests(bad_ms, "_bogus_target")
+            ck(f"G5 反证 {label} 必须拒收", False, "却解析成功")
+        except M.F2PGenError:
+            ck(f"G5 反证 {label} 必须拒收", True)
+    from unittest import mock
+    with mock.patch.object(M, "_parse_multistep", lambda *a, **k: []):
+        try:
+            M.parse_tests(MS_SRC, "_bogus_target")
+            ck("G6 反证：撤多步分支 ⇒ G1–G4 的判据不再产出", False)
+        except M.F2PGenError:
+            ck("G6 反证：撤多步分支 ⇒ G1–G4 的判据不再产出", True)
+    ck("G7 老单步路径无 prelude 键（逐字零漂移）",
+       all("prelude" not in t for t in M.parse_tests(gen, "add")),
+       str(M.parse_tests(gen, "add")))
+
     print(f"\n结果：{'全绿' if not FAILS else 'FAIL ' + str(len(FAILS))}")
     for f in FAILS:
         print("  -", f)
