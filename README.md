@@ -12707,5 +12707,13 @@ broken 0/2、fixed 2/2，判据本身有牙；`cmp@L146` 的满分实例在此�
 
 ═══ 八、全量与 CI 收口 ═══
 
-本轮零产品改动，全量与 CI 读数以提交后的产物为准，回填在报告 §7 与 X24；
-提交 hash 以 git log 为准，不在文档内自指。
+本轮零产品改动，全量前 `realrepo_baseline.py verify --json` 后台重跑 `ok=true`
+（三仓库 census 40/39/40；骨架仅 11-10 历史 3 份，与 r194 通过时一致）。
+原参数后台 `python3 -m aether.check --json` 27m35s：
+`n_scripts=139 n_runs=141 pass=141 fail=0 skip=0 timeout=0 error=0 ok=true`，`nonpass=[]`，
+**首跑即绿、无环境 artifact**（产物 `/tmp/v6_r195_full.json`）。
+README 提交 `f607a15`（`dfb9833..f607a15`）已推 `origin/main`；CI run `47643212495`
+的 jobs API 三档 **check (3.11) / (3.12) / (3.13) 全 `success`**
+（job id `146062105103` / `146062104904` / `146062105078`，不取顶层缓存结论）。
+逐字读数见报告 §9 与 X24；全量与 CI 只证明零产品改动未引入回归，
+不推翻本轮否定外推结论，也不改变生产端到端真修复仍 0。
