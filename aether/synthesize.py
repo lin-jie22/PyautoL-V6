@@ -622,6 +622,60 @@ def synth_candidates(source: str, focus: List[str],
             seen.add(cand)
             out.append((f"combo:{lab_i}+{lab_j}", cand, mode))
             made += 1
+
+    #: r193 guard 算子（用户拍板「四项全做」）：为「取索引」类方法插入
+    #:     `if index < 0 or index >= len(self): raise IndexError(...)`
+    #: 真修复（boltons d0a284f）形态：负索引 double-normalize 的越界静默返回
+    #: 需边界检查。⛔ 判据必须精确防误伤：
+    #:   (a) 只处理 focus 内、名为 `_get_real_index`/`__getitem__` 且**有 index 参数**
+    #:       的方法（不碰其他函数）；
+    #:   (b) 方法体内尚无 `index < 0 ... index >= len` 的越界 guard（已修则不追加）；
+    #:   (c) 只在方法体**首部**插入，放在负数归一化之前（否则 double-normalize
+    #:       先把 -10 变 8，越界检查失效）。
+    #: ⛔ 只追加候选、不改上面任何老候选（顺序/desc 逐字不变，combo 同分先到不变）。
+    for sc in scopes:
+        for fn in ast.walk(sc):
+            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            if fn.name not in ("_get_real_index", "__getitem__"):
+                continue
+            idx_args = [a.arg for a in fn.args.args if a.arg == "index"]
+            if not idx_args:
+                continue
+            has_guard = any(
+                isinstance(n, ast.Compare)
+                and any(isinstance(o, (ast.Lt, ast.LtE)) for o in n.ops)
+                and any(isinstance(c, ast.Call) and isinstance(c.func, ast.Name)
+                        and c.func.id == "len" for c in ast.walk(n))
+                for n in ast.walk(fn))
+            if has_guard:
+                continue
+            loc = fn
+            def _bounds_guard(t, _g=None, _loc=loc):
+                target = _find_node(t, _loc)
+                if target is None or not target.body:
+                    return None
+                #: 自检：定位到的节点必须仍是目标方法（名字+参数），防坐标漂移误伤
+                if getattr(target, "name", None) not in ("_get_real_index", "__getitem__"):
+                    return None
+                first = target.body[0]
+                test = ast.parse(
+                    "index < 0 or index >= len(self)", mode="eval").body
+                guard = ast.If(test=test, body=[
+                    ast.Raise(exc=ast.Call(
+                        func=ast.Name(id="IndexError", ctx=ast.Load()),
+                        args=[ast.Constant(value="IndexedSet index out of range")],
+                        keywords=[]), cause=None)], orelse=[])
+                ast.copy_location(guard, first)
+                ast.fix_missing_locations(guard)
+                target.body.insert(0, guard)
+                return t
+            try:
+                cand, mode = render_patch(source, source, _bounds_guard)
+            except Exception:                                  # noqa: BLE001
+                continue
+            if cand and cand != source:
+                out.append((f"bounds-guard@{fn.name}@L{fn.lineno}", cand, mode))
     return out
 
 

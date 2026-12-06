@@ -227,6 +227,92 @@ def main():
        all("prelude" not in t for t in M.parse_tests(gen, "add")),
        str(M.parse_tests(gen, "add")))
 
+    # ── H 组：r193 guard 判据层 + 候选算子（用户拍板四项全做）─────
+    print("--- H r193 guard 判据扩层与端到端（自包含 toy）---")
+    from aether import synthesize as SYN
+    BAG_BROKEN = ("class Bag:\n"
+                  "    def __init__(self, xs): self.items = list(xs)\n"
+                  "    def _get_real_index(self, index):\n"
+                  "        if index < 0: index += len(self)\n"
+                  "        return index\n"
+                  "    def __getitem__(self, index):\n"
+                  "        return self.items[self._get_real_index(index)]\n"
+                  "    def __len__(self): return len(self.items)\n")
+    GEN_GUARD = ("x = Bag(range(10))\n"
+                 "def raises_get(seq, i):\n"
+                 "    try:\n        seq[i]\n        return False\n"
+                 "    except IndexError:\n        return True\n"
+                 "def raises_real(seq, i):\n"
+                 "    try:\n        seq._get_real_index(i)\n"
+                 "        return False\n"
+                 "    except IndexError:\n        return True\n"
+                 "assert raises_get(x, -10)\n"
+                 "assert raises_real(x, -10)\n")
+    guards = M.parse_guard_asserts(GEN_GUARD)
+    ck("H1 guard 解析两条，origin=llm_guard/kind=guard/未裁定",
+       len(guards) == 2
+       and all(g.get("origin") == "llm_guard" and g.get("kind") == "guard"
+               and g.get("expect") is True and g.get("validated") is False
+               for g in guards), str(guards))
+    ck("H2 Subscript/负号逐字保留（x[-1] 不写成 x[1]）",
+       M.parse_guard_asserts("x = Bag(range(10))\nref = list(x)\n"
+                             "assert x[-1] == ref[-1]\n")[0]["call"]
+       == "x[-1] == ref[-1]")
+    ck("H3 老 parse_tests 不产 guard（逐字零漂移）",
+       all(t.get("kind") != "guard"
+           for t in M.parse_tests(gen, "add")))
+    for bad_g, lbl in [
+        ("assert raises_get(x, y)\n", "unbound_arg"),
+        ("x = Bag(range(10))\nassert x[3] == zzz\n", "unbound_name"),
+        ("x = Bag(range(10))\nassert x[3] != 3\n", "noteq"),
+    ]:
+        ck(f"H4 反证 guard {lbl} 拒收", M.parse_guard_asserts(bad_g) == [],
+           str(M.parse_guard_asserts(bad_g)))
+    PRE = {"p0": "x = Bag(range(10))",
+           "p1": "def raises_get(seq, i):\n    try:\n        seq[i]\n        return False\n    except IndexError:\n        return True",
+           "p2": "def raises_real(seq, i):\n    try:\n        seq._get_real_index(i)\n        return False\n    except IndexError:\n        return True"}
+    gt = [{"name": g["name"], "call": g["call"], "expect": True,
+           "prelude": PRE} for g in guards]
+
+    def _score(src):
+        ex = run_in_sandbox(src, gt, timeout=10.0, prelude=PRE)
+        return (-1 if ex.import_error
+                else sum(1 for r in ex.results if r.get("passed")))
+    ck("H5 guard 判据 broken 红（0/2）", _score(BAG_BROKEN) == 0,
+       str(_score(BAG_BROKEN)))
+    res = SYN.synthesize_patch(BAG_BROKEN, gt, max_cands=200,
+                               max_runs=200, timeout=10.0)
+    ck("H6 端到端选中 bounds-guard 算子的真修复候选",
+       res.new_ok == 2 and str(res.desc).startswith("bounds-guard@_get_real_index"),
+       f"new_ok={res.new_ok} desc={res.desc}")
+    ck("H7 选中补丁在 guard 判据上全过",
+       _score(res.patch) == 2 if res.patch else False,
+       str(_score(res.patch) if res.patch else "no patch"))
+    # 反证：撤 guard 算子 ⇒ 老算子池无真修复候选（判据非死代码）
+    cands = SYN.synth_candidates(BAG_BROKEN, ["Bag"], max_cands=200)
+    no_guard = [c for c in cands if not c[0].startswith("bounds-guard")]
+    no_guard_full = [c for c in no_guard if _score(c[1]) == 2]
+    ck("H8 反证：撤 guard 算子后无一候选满 2/2（算子有牙）",
+       no_guard_full == [], str([c[0] for c in no_guard_full][:5]))
+
+    # ── H9：guard 只作候选输出，不污染 F2P 主链 ──────────────────
+    class BothProvider:
+        def complete(self, prompt, **kw):
+            return ("```python\n"
+                    "assert add(2, 3) == 5\n"
+                    "x = add(2, 3)\nref = 5\nassert x == ref\n"
+                    "```\n")
+
+    both = M.generate_f2p(BROKEN, "add", "issue", BothProvider(),
+                          runner=run_in_sandbox, surrogate=HEALTHY,
+                          morphs=["standardize"])
+    ck("H9 guard 进产物但不冒充 F2P（n_f2p 不变/n_guards=1）",
+       both["n_f2p"] == 1 and both["n_guards"] == 1
+       and both["guards"][0]["origin"] == "llm_guard"
+       and both["guards"][0]["validated"] is False
+       and both["origin"] == "llm_generated",
+       str({k: both.get(k) for k in ("n_f2p", "n_guards", "origin")}))
+
     print(f"\n结果：{'全绿' if not FAILS else 'FAIL ' + str(len(FAILS))}")
     for f in FAILS:
         print("  -", f)

@@ -58,6 +58,9 @@ _ISSUE_MORPHS: Tuple[Tuple[str, str], ...] = (
 )
 
 _ORIGIN = "llm_generated"
+#: r193 guard 判据来源标记：与 F2P 候选区分，不冒充 F2P。
+_GUARD_ORIGIN = "llm_guard"
+_GUARD_KIND = "guard"
 
 #: 从生成源码里最多提取的断言条数（防刷量，控制沙箱跑分成本）。
 _MAX_TESTS = 12
@@ -270,6 +273,161 @@ def parse_tests(text: str, target: str) -> List[Dict[str, Any]]:
     return out
 
 
+def _guard_expr(node: ast.AST, bindings: set) -> Optional[str]:
+    """r193 guard 断言主体：受控参照物表达式 → 可 eval 字符串，否则 None。
+
+    ⛔ fail-closed：只放行
+      · `Name`（须在 prelude bindings 内）；
+      · `Subscript(value=受控 Name, slice=字面量/负常量)`（r192 的 x[-1]/x[1:4]）；
+      · `Call(func=受控 Name, args=字面量)`（fresh/ref/helper 调用，如
+        `list(x[1:4])` 中 list 是 builtin → value 递归）；
+      · `List/Tuple` 容器包受控元素（list(x[..]) 的外层）。
+    任何 __ 名、Import、Lambda、Starred、非受控 Name 一律拒收，
+    防止 runner eval 未定义名 ⇒ why=raise 假红（与 _call_expr 同口径）。
+    """
+    if isinstance(node, ast.Name):
+        return node.id if (node.id in bindings or node.id in
+                           ("list", "len", "tuple", "set", "sorted", "abs")) else None
+    if isinstance(node, ast.Constant):
+        return ast.unparse(node)
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+        inner = _guard_expr(node.operand, bindings)
+        sign = "-" if isinstance(node.op, ast.USub) else "+"
+        return f"{sign}{inner}" if inner is not None else None
+    if isinstance(node, ast.Subscript):
+        base = _guard_expr(node.value, bindings)
+        if base is None:
+            return None
+        sl = node.slice
+        if isinstance(sl, ast.Slice):
+            #: step=None ⇒ 不写第三段，避免 `x[1:4:]`（虽合法但非原文形态）
+            fields = (sl.lower, sl.upper, sl.step) if sl.step is not None \
+                else (sl.lower, sl.upper)
+            parts = []
+            for field in fields:
+                if field is None:
+                    parts.append("")
+                else:
+                    v = _guard_expr(field, bindings)
+                    if v is None:
+                        return None
+                    parts.append(v)
+            return f"{base}[{':'.join(parts)}]"
+        idx = _guard_expr(sl, bindings)
+        return f"{base}[{idx}]" if idx is not None else None
+    if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+        container = type(node)
+        elts = []
+        for e in node.elts:
+            v = _guard_expr(e, bindings)
+            if v is None:
+                return None
+            elts.append(v)
+        open_c, close_c = ({ast.List: ("[", "]"), ast.Tuple: ("(", ")"),
+                            ast.Set: ("{", "}")})[container]
+        return open_c + ", ".join(elts) + close_c
+    if isinstance(node, ast.Call):
+        if not isinstance(node.func, ast.Name):
+            return None
+        fn = _guard_expr(node.func, bindings)
+        if fn is None:
+            return None
+        if any(isinstance(a, ast.Starred) for a in node.args):
+            return None
+        if any(kw.arg is None for kw in node.keywords):
+            return None
+        parts = []
+        for a in node.args:
+            v = _guard_expr(a, bindings)
+            if v is None:
+                return None
+            parts.append(v)
+        for kw in node.keywords:
+            v = _guard_expr(kw.value, bindings)
+            if v is None:
+                return None
+            parts.append(f"{kw.arg}={v}")
+        return f"{fn}({', '.join(parts)})"
+    return None
+
+
+def parse_guard_asserts(text: str, *, max_guards: int = _MAX_TESTS) -> List[Dict[str, Any]]:
+    """r193：从生成源码提取「零 oracle 参照物」守卫判据（默认不进主链）。
+
+    两种形态（期望来自参照物/异常契约，非抄 gold）：
+      · `assert <受控表达式> == <受控表达式>`  → call=`左 == 右`, expect=True
+      · `assert raises_<helper>(<受控参数>, <字面量>)` → call=`...`, expect=True
+    setup 复用 `extract_setup_prelude`（同源），变量须在 bindings 内。
+
+    ⛔ 新函数：老 `parse_tests` 逐字零漂移；返回条目 origin=`llm_guard`、
+    kind=`guard`，不得冒充 F2P（critic/selector 仍只处理 origin=llm_generated）。
+    ⛔ 空/非法输入返回 []（不抛），由调用方决定是否记账。
+    """
+    if not isinstance(text, str) or not text.strip():
+        return []
+    src = _unwrap_code_block(text)
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return []
+    scope = "<module>"
+    for n in tree.body:
+        if (isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and any(isinstance(x, ast.Assert) for x in ast.walk(n))):
+            scope = n.name
+            break
+    prelude = extract_setup_prelude(src, scope)
+    bindings: set = set()
+    for stmt_src in prelude.values():
+        try:
+            st = ast.parse(stmt_src).body[0]
+        except (SyntaxError, IndexError):
+            continue
+        if isinstance(st, ast.Assign):
+            for tgt in st.targets:
+                if isinstance(tgt, ast.Name):
+                    bindings.add(tgt.id)
+        if isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            bindings.add(st.name)
+    if not bindings:
+        return []
+    out: List[Dict[str, Any]] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Assert):
+            continue
+        test = node.test
+        call = None
+        if (isinstance(test, ast.Compare) and len(test.ops) == 1
+                and isinstance(test.ops[0], ast.Eq) and len(test.comparators) == 1):
+            left = _guard_expr(test.left, bindings)
+            right = _guard_expr(test.comparators[0], bindings)
+            if left is not None and right is not None:
+                call = f"{left} == {right}"
+        elif isinstance(test, ast.Call) and isinstance(test.func, ast.Name):
+            fn = test.func.id
+            if fn.startswith("raises_") and fn in bindings:
+                parts = []
+                ok = True
+                for a in test.args:
+                    v = _guard_expr(a, bindings)
+                    if v is None:
+                        ok = False
+                        break
+                    parts.append(v)
+                if ok and parts:
+                    call = f"{fn}({', '.join(parts)})"
+        if call is None:
+            continue
+        out.append({"name": f"guard{len(out)}", "call": call, "expect": True,
+                    "origin": _GUARD_ORIGIN, "kind": _GUARD_KIND,
+                    #: ⛔ 未经验证的候选：不冒充 F2P，也不冒充已裁定判据。
+                    "validated": False,
+                    "prelude": dict(prelude)})
+        if len(out) >= max_guards:
+            break
+    return out
+
+
 # ──────────────────────────────────────────────────────────────────
 # 3. critic：execution-augmented repair（只用 behavior 红）
 # ──────────────────────────────────────────────────────────────────
@@ -428,12 +586,16 @@ def generate_f2p(source: str, target: str, issue: str, provider: LLMProvider,
     errs = errors if errors is not None else []
     chosen = list(morphs) if morphs is not None else list(issue_morphs())
     by_morph: Dict[str, List[Dict[str, Any]]] = {}
+    #: r193 guard 判据：与 F2P **分列**，同源 LLM 文本解析后只作候选输出。
+    #: ⛔ 不进 critique / select_f2p，不参与 n_f2p，不冒充已裁定判据。
+    guards_by_morph: Dict[str, List[Dict[str, Any]]] = {}
     for m in chosen:
         try:
             text = provider.complete(build_prompt(source, target, issue, m),
                                      max_tokens=max_tokens, temperature=0.8)
             parsed = parse_tests(text, target)
             by_morph[m] = parsed
+            guards_by_morph[m] = parse_guard_asserts(text)
         except F2PGenError as exc:
             errs.append(f"parse:{m}:{exc.reason}")
         except Exception as exc:  # noqa: BLE001
@@ -444,12 +606,20 @@ def generate_f2p(source: str, target: str, issue: str, provider: LLMProvider,
             rt = dict(t)
             rt["morph"] = m
             flat.append(rt)
+    flat_guards: List[Dict[str, Any]] = []
+    for m in chosen:
+        for g in guards_by_morph.get(m, []):
+            gt = dict(g)
+            gt["morph"] = m
+            flat_guards.append(gt)
 
     crit = critique(source, target, issue, provider, flat, runner=runner,
                     timeout=timeout, errors=errs)
     kept_tests = [r["test"] for r in crit["kept"]]
     sel = select_f2p(source, surrogate, kept_tests, runner=runner,
                      timeout=timeout)
+    sel["guards"] = flat_guards
+    sel["n_guards"] = len(flat_guards)
     sel["n_generated"] = len(flat)
     sel["n_kept_after_critic"] = len(kept_tests)
     sel["errors"] = errs
