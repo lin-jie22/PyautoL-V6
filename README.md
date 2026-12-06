@@ -12620,3 +12620,92 @@ H1/H2/H3/H9 覆盖 guard 解析、`Subscript`/负号逐字、老路径零漂移�
 （产物 `/tmp/v6_r194_full_rerun.json`）。提交 `b1c6427`（`4f3e4c3..b1c6427`）已推 `origin/main`；
 CI run `47622867809` 的 jobs API 三档 **check (3.11) / (3.12) / (3.13) 全 `success`**
 （job id `145997658546` / `145997658269` / `145997658505`，不取顶层缓存结论）。
+
+---
+
+### 210. ⛔ **r194 经验不可外推：slicing 上合法下标判据无 F2P 分叉、真修复候选 0 个 —— 判据再扩也选不中不在池里的解**（2026-12-06）
+
+═══ 一、前置与性质 ═══
+
+用户「继续」授权推进 §209 留下的后续②（slicing A 同类复核）。
+报告 `V6-r195-slicing同类复核-合法下标判据无F2P分叉与真修复候选缺席-20261206.md`（X24）。
+`verdict = legal_index_judge_has_no_f2p_split_and_truefix_absent_from_candidate_pool`。
+本轮**只读取证、零产品改动**；与 §209 成对引用，⛔ 不是 r194 的推广。
+
+═══ 二、量具自证三错（纠正后才采信读数） ═══
+
+1. **同名 desc 多实例取首个代表**：`cmp@L146` 在候选池有 idx 7/8/9 三个不同实例。
+   二轮探针以 `setdefault(desc)` 取 idx=7 的 diff（`>384` → `>=384`）冒充端到端选中补丁；
+   实际端到端选中实例的 diff 是 `>384` → `<384`。改为按候选下标核对并直接对 `res.patch` 出 diff。
+2. **`truefix_like` 检测恒真**：用「源码含 `iter_slice` 文本」判断真修复候选得 186/202 假读数
+   （所有候选本来就含该函数）；改为取函数体 L392–L404 与 `fixed_slice.py` 逐字对齐，真值 **0 个**。
+3. **误判 prelude 敏感**：换大集合 prelude 后 `cmp@L146` 的 J4 从 4/4 变 0/4，
+   曾归因于 prelude 改变行为；实为同名 desc 指到不同实例（idx=7 非满分、idx=8/9 满分），同一实例读数稳定。
+
+═══ 三、复现 r192 判据 ═══
+
+setup 逐字对齐 r192：`x=IndexedSet(range(10))` → `x.pop(2)` → `fresh=IndexedSet(list(x))` → `ref=list(x)`。
+源码链核对：`fixed_slice.py` 逐字等于 `broken_neg.py`（commit 链 609cabe → d0a284f），
+609cabe 真修复只在 `iter_slice`：apparent 边界不再误走 `_get_real_index`，负数才 `max(len+start,0)` 归一化。
+
+| 判据面 | broken | fixed | 说明 |
+|---|---|---|---|
+| J4_A（r192 原 4 条 slicing 对照） | 0/4 | 4/4 | 与 r192 一致，`why=mismatch` 非崩溃假红 |
+| EXTRA（5 条其他切片边界） | 2/5 | 5/5 | broken 在 `x[:]`、`x[::-1]` 上过，不能当 F2P |
+| LEGAL（4 条合法单元素下标） | **4/4** | **4/4** | **无 F2P 分叉** |
+
+⛔ §209 里 `x[-1]==ref[-1]` 是 broken 0/4、fixed 4/4 的真 F2P 判据；
+同一表达式在本 bug 上恒真——**判据角色随 bug 改变，不能按名字外推**。
+
+═══ 四、候选池判决：判据有牙，真修复缺席 ═══
+
+`synth_candidates(broken_slice, ['IndexedSet'])`：**202 个候选**。
+J4_A 满分 **13 个**（`cmp@L146`/`cmp@L148`/`cmp@L426`/`int-1@L187` 及 combo）——
+r193「零 oracle 判据可被凑数解骗过」在第二个真实 bug 上复现，比其 3 个候选更严重。
+逐字等于真修复 `iter_slice` 函数体的候选：**0 个**。与 §209 的 B bug 同构：
+先扩候选算子才有资格谈排序或判据扩层。
+端到端 `synthesize_patch(J4_A)`：`base_ok=0 new_ok=4 desc=cmp@L146 n_ran=193`，
+选中补丁 diff 是 `len(ded) > 384` → `< 384`（改 compaction 阈值，**不在 `iter_slice`**）。
+
+═══ 五、J4 式判据的第四种角色：候选侧过滤器 ═══
+
+在 J4_A 上加一条 `LEGAL`（共 5 判据）：
+
+| 第 5 判据 | broken/fixed 分叉 | 满分候选数 | 被剔除者 |
+|---|---|---|---|
+| `x[0]==ref[0]` | 无（两边 4/4） | 13（不变） | — |
+| `x[5]==ref[5]` | 无 | **11** | `int-1@L187`、`combo:int+1@L115#0+int-1@L187#54` |
+| `x[-1]==ref[-1]` / `x[-3]==ref[-3]` | 无 | 11 | 同上 |
+
+`int-1@L187` 把 `_get_real_index` 的 `stop = start + 1` 改成 `start + 0`，
+J4_A 4/4 但合法单元素下标 1/4（`pos5`/`neg1`/`neg3` 全红），是**真语义坏解**；
+`pos0` 抓不到它（index 0 上 `+1`/`+0` 无差别）——同族判据也要看具体下标。
+⛔ 这类判据在 broken/fixed 上恒真，**不能计入 F2P**，只在候选筛选时有区分度，
+是 §209 未区分出的第四种角色。
+
+═══ 六、端到端扩面：判据再多也选不中池外的解 ═══
+
+大集合观察面 `xb=IndexedSet(range(400)); xb.pop(2); freshb=IndexedSet(list(xb))`，
+两条零 oracle 判据 `list(xb[s])==list(freshb[s])`（s=`1:4`、`-3:`）：
+broken 0/2、fixed 2/2，判据本身有牙；`cmp@L146` 的满分实例在此面仍 2/2（骗过）。
+端到端 `J4_A+BIG`：`base_ok=0 new_ok=6 desc=cmp@L146 n_ran=193`，仍选中同一非真修复候选。
+`small+LEGAL`：`base_ok=1 new_ok=5 desc=cmp@L146 n_ran=193`（base 由 0 变 1 是恒真判据入账的直接后果）。
+四种 setup/判据组合下，选中补丁 `truefix_body` 全 `False`。
+根因不是判据不够多，而是**候选池里没有真修复级候选**（§四）。
+
+═══ 七、边界与后续 ═══
+
+⛔ 只测 `609cabe` 一个 bug、一个主 setup（+ 一个大集合扩面）、一个候选池口径；
+不外推其他上游 bug、其他 setup、§209 的 `d0a284f` 结论、全量或生产。
+全程只读跑在 `/tmp/v6-r192-candidates` 两份源码上，零产品改动；
+选中的候选补丁不是发布修复，未接 `repair` 默认链，**生产端到端真修复仍 0**。
+对 §209 后续项的影响：
+① J4 式合法下标判据默认输出 **证据不足、不拍板**（第二个 bug 上无 F2P 分叉）；
+② slicing 同类复核 **已完成，结论为否定外推**；
+③ guard 候选接 `repair` 链 **不动**（池里没真修复，接线只送凑数解）；
+④ 端到端新 bug 重新立项 **须先补 slicing 类算子**（负边界归一化改写），否则重复本轮 0/202。
+
+═══ 八、全量与 CI 收口 ═══
+
+本轮零产品改动，全量与 CI 读数以提交后的产物为准，回填在报告 §7 与 X24；
+提交 hash 以 git log 为准，不在文档内自指。
