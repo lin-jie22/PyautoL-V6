@@ -12513,3 +12513,110 @@ workspace 报告 `V6-多步prelude通道取证与生成器切口方案-20261204.
 error=0 ok=true exit_code=0`。提交 hash 以 git log 为准，不在文档内自指。
 CI run `47348232799`（verify）三档 **check (3.11) / (3.12) / (3.13) 全 success**
 （以 jobs API 为准，不取顶层缓存结论）。
+
+---
+
+### 209. ⛔ **r193 四项扩层落地：合法下标判据排除凑数解，`bounds-guard` 候选在真实 bug 上端到端选中真修复等价解 —— 但生产端到端真修复仍 0**（2026-12-06）
+
+═══ 一、归档区间与前置 ═══
+
+§208 对应 r180（多步 prelude 通道）。此后 **r181–r193 共 13 轮只读取证、零产品改动，未逐条入 README**；
+逐字结论见 workspace 报告 `V6-*2026120{5,6}.md` 与项目记忆 §3 的逐轮索引，引用登记 `tools/v6_claim_check.py` X10–X22。
+本轮 r194 由用户拍板「**完整落地实施 + 四项全做**」触发（判据扩层 / 生成器形态 / 候选池排序 / 无 oracle 新 bug 端到端复用），
+是 §208 之后第一次有产品改动的前向章节。前置：r192（X21，零 oracle 参照物判据可行）、
+r193（X22，零 oracle 判据可被凑数解骗过、语义坏解可被判据外判据揭穿、行为等价解单列）。
+报告：`V6-r193四项扩层与候选闭环实施取证-合法下标判据排除凑数解-20261206.md`（X23）。
+
+`verdict = guard_layer_and_bounds_operator_select_true_fix_when_legal_index_judge_added`
+
+═══ 二、量具自证：先纠正我自己的探针 ═══
+
+首轮复核探针出现三处**量具错误**，纠正前不采信任何读数：
+
+1. `raises_index(seq, i)` 写成 `seq.index(i)`（查值语义）：fixed 抛 `ValueError: -10 is not in IndexedSet`
+   是**合法行为**，不是越界契约被破坏；r192 原文是 `seq[i]`（取下标）。
+2. 漏掉 r192 setup 的 `x.pop(2)`（造 dead slot）：无 dead slot 时 `-10 + len(x)` 落回 0，越界 bug 不进观察面。
+3. 语义对照两段都 `EXEC_ERROR: KeyError '__name__'` 后判「相等」——**假相等**，补 `__name__` 后逐项打印真值。
+
+纠正后逐字对齐 r192 口径：`x=IndexedSet(range(10))` → `x.pop(2)` → `ref=list(x)` →
+`raises_index(seq,i)=try: seq[i] / except IndexError: True`。读数 `J2 broken=0/2 fixed=2/2`，
+`why=mismatch` 非崩溃假红。⛔ 纠错前「三判据全过 0 个」的读数已作废。
+
+═══ 三、三项产品改动（只追加，老路径逐字零漂移） ═══
+
+- `aether/llm_f2p.py`：新增 `_GUARD_ORIGIN=llm_guard` / `_GUARD_KIND=guard`、
+  `_guard_expr`（受控 AST 白名单）与 `parse_guard_asserts`；`generate_f2p` 追加 `guards` / `n_guards`。
+  白名单：`Name`（须在 prelude bindings 内或 `list/len/tuple/set/sorted/abs`）、`Constant`、
+  显式符号 `UnaryOp`（`x[-1]` 不写成 `x[1]`）、`Subscript`（`step=None` 不拼第三冒号）、
+  `List/Tuple/Set`、`Call`（拒 `Starred` / `**kwargs`）；未绑定名/实参、`!=`、`Lambda`、`Import` 一律拒收。
+  guard 是**未裁定候选**：`origin=llm_guard` / `kind=guard` / `validated=False`，不进 critic、selector、`n_f2p`；
+  `parse_tests` 一字未改。
+- `aether/synthesize.py`：`synth_candidates` 末尾只追加 `bounds-guard@{fn}@L{lineno}` 算子，
+  对 focus 内 `_get_real_index` / `__getitem__` 且有 `index` 参数的方法，在**方法体首部**
+  （负数归一化之前）插入 `if index < 0 or index >= len(self): raise IndexError(...)`；
+  已有同类 guard 则跳过，插入后自检目标节点名防坐标漂移。`synthesize_patch` 的 `ok > best[0]` **未改**，
+  老候选顺序/desc 不变。
+- `tests/contract_llm_f2p_test.py`：新增 H1–H9 契约与反证，A–G 组逐字不动。
+
+═══ 四、为什么不是改 tie-break ═══
+
+r185（64e6430）的根因是同分严格大于让先到者占位；本轮先做判决实验：
+改前 `synth_candidates(broken_neg, ['IndexedSet'])` 216 候选，按纠正口径的 J3 有 **2 个满分候选**
+（`binop-flip@L123` 与一个 combo），但都是**虚假 dead 数的凑数解**，与真修复逐字等价的候选不在池中 ⇒
+此时改 tie-break 无收益，故只扩算子。改后 218 候选，新增
+`bounds-guard@_get_real_index@L158` 与 `bounds-guard@__getitem__@L411`：
+前者 J3=3/3、EXTRA=4/4；后者只挡 `__getitem__`，J3=2/3、EXTRA=1/4（挡不住 `pop(-10)`）——
+正好复现 r193 `b_alt1` 的语义坏，说明算子**不是恒真也不自动等于真修复**。
+
+═══ 五、端到端消融（真实 bug `d0a284f`，单 setup） ═══
+
+判据全部零 oracle，期望来自参照物/异常契约：
+**J2**=r192 原两条 `raises_index(x,-10/-15)`；**J3**=J2 + `raises_pop(x,-10)`（r193 公开 API 面）；
+**EXTRA**=`raises_real(x,-10)` + 合法下标 `x[i]==ref[i]` 三条。
+
+| 阶梯 | broken | fixed | 说明 |
+|---|---|---|---|
+| J2 | 0/2 | 2/2 | 与 r192 一致 |
+| J3 | 0/3 | 3/3 | dead slot 下真修复 `pop(-10)` 抛、broken 静默 |
+| EXTRA | 3/4 | 4/4 | broken 只在 `raises_real` 分叉；合法下标相等 broken 也过 |
+
+J3 全过候选 3 个，`binop-flip@L123` 把 `_dead_index_count` 的
+`len(item_list) - len(item_index_map)` 改成 `+`，靠虚假 dead 数触发 compact 绕过错配；
+**J3 全过但 EXTRA=0/4** —— r193 预言的「判据被语义坏凑数解骗过」在真实端到端复现。
+`synthesize_patch` 只喂 J2 或 J3 都选中先到的 `binop-flip@L123`（`base_ok=0 new_ok=2/3 n_ran=209`）。
+
+补第四条零 oracle 判据后（`J4 = J3 + (name, expr)`），`x[0]==ref[0]` / `x[-1]==ref[-1]` /
+`x[-9]==ref[-9]` / `raises_real(x,-10)` **四条各自都使满分候选唯一**为
+`bounds-guard@_get_real_index@L158`；以 `x[-1]` 为例：
+`base_ok=0 new_ok=4 desc=bounds-guard@_get_real_index@L158 n_ran=209`，
+选中补丁在 J2/J3/EXTRA 上 2/2、3/3、4/4 全过。⛔ **选择不是靠改排序规则**：
+J4 下真修复候选独占最高分，`ok > best[0]` 原样不动即可；
+r185 的 tie-break 结论只对 64e6430 /setup 成立，不外推到本 bug。
+
+═══ 六、契约与反证 ═══
+
+`PYTHONPATH="" python3 tests/contract_llm_f2p_test.py` A–H **全绿**：
+H1/H2/H3/H9 覆盖 guard 解析、`Subscript`/负号逐字、老路径零漂移、F2P 不污染（同一文本 1 F2P + 1 guard，
+`n_f2p=1 n_guards=1`）；H4 三条拒收反证；H5–H7 toy 端到端 broken 0/2、选中 `bounds-guard`、补丁 2/2；
+**H8 撤掉 guard 算子后老算子池无一候选满 2/2 ⇒ 算子有牙、非死代码**。
+
+═══ 七、边界与后续（⛔ 不外推） ═══
+
+只测 `d0a284f` 一个真实 bug、一个 setup（10 元素 + `pop(2)`）、4 条候选第四判据；
+不外推 slicing A、其他上游 bug、全量或生产。真实 bug 复核是**只读**跑在
+`/tmp/v6-r192-candidates` 两份源码上，未把缺陷源码或 gold 写进产品；
+选中的是**候选补丁，不是发布修复**。`bounds-guard` 目前只对两个具名方法生效，
+其他形态（slicing / fresh 参照物）未扩；判据扩层只在 `generate_f2p` 产物里落地，
+未接 `repair` 默认链，未改 `synthesize_patch` 排序，**生产端到端真修复仍 0**。
+后续须拍板：① J4 式合法下标判据做成生成器默认输出；② slicing A 同类复核；
+③ guard 候选接进 `repair` 消费链；④ 端到端新 bug 重新立项。
+
+═══ 八、全量与 CI 收口 ═══
+
+首跑 `RC=1`（`pass=140 fail=1`）：唯一红项 `contract_baseline_incident_test.py` C3/C4 是
+重建三仓库基线时多出的 3 份 `*_broken_*` 骨架被物证计数（**环境 artifact，非产品红**）。
+移到 `/tmp/v6_r194_parked_broken_skeletons/`（不删除、保留物证）后单跑 56/0；
+原参数后台重跑 `RC=0`：`n_scripts=139 n_runs=141 pass=141 fail=0 skip=0 timeout=0 error=0 ok=true`
+（产物 `/tmp/v6_r194_full_rerun.json`）。提交 `b1c6427`（`4f3e4c3..b1c6427`）已推 `origin/main`；
+CI run `47622867809` 的 jobs API 三档 **check (3.11) / (3.12) / (3.13) 全 `success`**
+（job id `145997658546` / `145997658269` / `145997658505`，不取顶层缓存结论）。
