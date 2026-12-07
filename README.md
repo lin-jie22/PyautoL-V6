@@ -13010,4 +13010,13 @@ H/I/J 全绿。量具自证三处：toy 用 `list(...)[...]` 与产品 `islice` 
 
 ═══ 六、全量与 CI 收口 ═══
 
-（待回填）
+产品提交 `f0f195a`、README §214 提交 `0f71de8` 均已推 `origin/main`。
+全量前 verify `ok=true`（census 40/39/40、head `4e5faa3`/`67fcf64`/`97f8d17`、
+diffs 空）；原参数 `python3 -m aether.check --json` 后台 **35m00s**、EXIT=0
+首跑即绿 `139 scripts / 141 runs / pass=141 fail=0 skip=0 timeout=0 error=0 ok=true`
+（产物 `/tmp/v6_r200_full.json`；权威判据是顶层 `counts`+`ok`，不用自算 nonpass）。
+产品 CI run `47806048005`、README CI run `47806149128` 的 jobs API 三档
+**check (3.11)/(3.12)/(3.13) 全 `success`**（job `146584121939`/`146584121458`/
+`146584121854` 与 `146584479419`/`146584479514`/`146584478815`）。
+⛔ 全量与 CI 只证明产品改动未引入回归，不把单 bug 进池成功外推为通用修复能力，
+也不改变生产端到端真修复仍 0。回填读数不再改 README，避免无限回填循环。
