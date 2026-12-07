@@ -834,7 +834,106 @@ def synth_candidates(source: str, focus: List[str],
                 indices_cands.append(
                     (f"slice-indices@{fn.name}@L{fn.lineno}", cand, mode))
 
-    out[0:0] = slice_cands + indices_cands
+    #: r202 落地（r201 合射程复核的后续：三个前置算子在第三类负索引 bug
+    #:   boltons 5eb6cc0 上射程 0，瓶颈是「进池」）。新算子识别**第三类**手写
+    #:   下标边界检查（`if k >= self.len: raise IndexError(k)` 有上界、无负索引
+    #:   归一化），补上 Python 标准负索引语义：
+    #:     `if k < 0: k += <len-expr>` + `if k < 0 or k >= <len-expr>: raise`
+    #: ⛔ 只读 broken AST，不读 fixed；⛔ 与三个已有算子严格互斥：
+    #:   - bounds-guard 只认参数名 `index` + `Lt/LtE`+`len()` guard；本算子认
+    #:     任意参数名 + `Gt/GtE` 上界 + 方法内无 `var +=` 归一化；
+    #:   - slice-normalize / slice-indices 只认 `iter_slice`；本算子只认
+    #:     `__getitem__`。
+    #:   实测：bits-broken 1 / bits-fixed 0 / neg 0 / slice 0 / barrel 0。
+    #: ⛔ 规则由取证者依据 bug 语义设计，不是系统从 issue 自动生成。
+    index_cands: List[Tuple[str, str, str]] = []
+    for sc in scopes:
+        for fn in ast.walk(sc):
+            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            if fn.name != "__getitem__":
+                continue
+            params = [a.arg for a in fn.args.args]
+            found = None
+            for node in ast.walk(fn):
+                if not isinstance(node, ast.If):
+                    continue
+                for i, stmt in enumerate(node.body):
+                    if not (isinstance(stmt, ast.If)
+                            and isinstance(stmt.test, ast.Compare)
+                            and len(stmt.test.ops) == 1
+                            and isinstance(stmt.test.ops[0], (ast.Gt, ast.GtE))
+                            and isinstance(stmt.test.left, ast.Name)
+                            and any(isinstance(b, ast.Raise)
+                                    for b in stmt.body)):
+                        continue
+                    var = stmt.test.left.id
+                    if var not in params:
+                        continue
+                    # 反证：已有该 var 的 `+=` 归一化则跳过（防误伤 d0a284f）
+                    if any(isinstance(n, ast.AugAssign)
+                           and isinstance(n.target, ast.Name)
+                           and n.target.id == var and isinstance(n.op, ast.Add)
+                           for n in ast.walk(fn)):
+                        continue
+                    found = (node, i, var, stmt.test.comparators[0])
+                    break
+                if found:
+                    break
+            if not found:
+                continue
+            _, upper_idx, var, lenexpr = found
+            loc = fn
+
+            def _index_mut(t, _g=None, _loc=loc, _var=var, _lenexpr=lenexpr):
+                target_fn = _find_node(t, _loc)
+                if (target_fn is None
+                        or getattr(target_fn, "name", None) != "__getitem__"):
+                    return None
+                cont = up = up_idx = None
+                for node in ast.walk(target_fn):
+                    if not isinstance(node, ast.If):
+                        continue
+                    for i, stmt in enumerate(node.body):
+                        if (isinstance(stmt, ast.If)
+                                and isinstance(stmt.test, ast.Compare)
+                                and len(stmt.test.ops) == 1
+                                and isinstance(stmt.test.ops[0], (ast.Gt, ast.GtE))
+                                and isinstance(stmt.test.left, ast.Name)
+                                and stmt.test.left.id == _var
+                                and any(isinstance(b, ast.Raise)
+                                        for b in stmt.body)):
+                            cont, up, up_idx = node, stmt, i
+                            break
+                    if up is not None:
+                        break
+                if up is None or cont is None:
+                    return None
+                lt0 = ast.Compare(left=ast.Name(id=_var, ctx=ast.Load()),
+                                  ops=[ast.Lt()],
+                                  comparators=[ast.Constant(value=0)])
+                norm = ast.If(test=lt0, body=[ast.AugAssign(
+                    target=ast.Name(id=_var, ctx=ast.Store()), op=ast.Add(),
+                    value=_lenexpr)], orelse=[])
+                ast.copy_location(norm, up)
+                cont.body.insert(up_idx, norm)
+                up.test = ast.BoolOp(op=ast.Or(), values=[
+                    ast.Compare(left=ast.Name(id=_var, ctx=ast.Load()),
+                                ops=[ast.Lt()],
+                                comparators=[ast.Constant(value=0)]),
+                    up.test])
+                ast.fix_missing_locations(target_fn)
+                return t
+
+            try:
+                cand, mode = render_patch(source, source, _index_mut)
+            except Exception:                                  # noqa: BLE001
+                continue
+            if cand and cand != source:
+                index_cands.append((f"index-normalize@{fn.name}@L{fn.lineno}",
+                                    cand, mode))
+
+    out[0:0] = slice_cands + indices_cands + index_cands
     return out
 
 

@@ -532,6 +532,99 @@ class IdxBag:
        not (no_idx.patch and "slice(start, stop, step).indices" in no_idx.patch),
        f"desc={no_idx.desc} new_ok={no_idx.new_ok}")
 
+    # ── K 组：r202 第三类负索引归一化算子（离线 toy，不依赖 /tmp） ──
+    #: toy 与真实 Bits.__getitem__ 同构：外层 `if type(k) is int` + 内层
+    #: `if k >= self.len: raise`（有上界、无负索引归一化）。⛔ 必须保留外层
+    #: type 检查，否则上界 If 在函数体顶层，算子按「父 If.body 含上界检查」
+    #: 定位会落空（r74 量具坑：先证被测过）。
+    BIT_BAG = '''\
+class BitBag:
+    def __init__(self, bits):
+        self.val = int(bits, 2)
+        self.len = len(bits)
+    def __len__(self):
+        return self.len
+    def __getitem__(self, k):
+        if type(k) is int:
+            if k >= self.len:
+                raise IndexError(k)
+            return bool((1 << (self.len - k - 1)) & self.val)
+        raise TypeError(type(k))
+'''
+    BIT_PRE = {"p0": 'b = BitBag("1011")',
+               "p1": ("def raises_index(seq, i):\n"
+                      "    try:\n        seq[i]\n        return False\n"
+                      "    except IndexError:\n        return True")}
+    BIT_PAIRS = [("a", "b[-1] == True"), ("b", "b[-4] == True"),
+                 ("c", "raises_index(b, -5)"),
+                 ("d", "raises_index(b, -10)"),
+                 ("e", "b[0] == True"), ("f", "b[3] == True"),
+                 ("g", "b[1] == False")]
+    #: 已归一化的反证版本（算子不应产出，且判据应 7/7）
+    BIT_FIXED = BIT_BAG.replace(
+        "        if type(k) is int:\n"
+        "            if k >= self.len:\n"
+        "                raise IndexError(k)\n",
+        "        if type(k) is int:\n"
+        "            if k < 0:\n"
+        "                k += self.len\n"
+        "            if k < 0 or k >= self.len:\n"
+        "                raise IndexError(k)\n")
+
+    def _bit_score(src):
+        ex = run_in_sandbox(
+            src, [{"name": n, "call": c, "expect": True} for n, c in BIT_PAIRS],
+            timeout=10.0, prelude=BIT_PRE)
+        return (-1 if ex.import_error
+                else sum(1 for r in ex.results if r.get("passed")))
+
+    bit_all = SYN.synth_candidates(BIT_BAG, ["BitBag"], max_cands=200)
+    bit_cands = [c for c in bit_all
+                 if c[0].startswith("index-normalize@__getitem__@")]
+    ck("K1 index-normalize 算子产出 1 个候选",
+       len(bit_cands) == 1, str([c[0] for c in bit_cands]))
+    ck("K2 与三个已有算子严格互斥（toy 上老算子 0 候选）",
+       not [c for c in bit_all
+            if c[0].startswith(("bounds-guard@", "slice-normalize@",
+                                "slice-indices@"))],
+       str([c[0] for c in bit_all
+            if c[0].startswith(("bounds-guard@", "slice-normalize@",
+                                "slice-indices@"))][:3]))
+    ck("K3 反证：已归一化源码产出 0 候选（算子非恒产）",
+       [c for c in SYN.synth_candidates(BIT_FIXED, ["BitBag"], max_cands=200)
+        if c[0].startswith("index-normalize@")] == [],
+       "fixed should yield 0")
+    ck("K4 broken 3/7 且算子候选 7/7",
+       _bit_score(BIT_BAG) == 3 and bool(bit_cands)
+       and _bit_score(bit_cands[0][1]) == 7 and _bit_score(BIT_FIXED) == 7,
+       f"broken={_bit_score(BIT_BAG)} "
+       f"op={_bit_score(bit_cands[0][1]) if bit_cands else 'none'} "
+       f"fixed={_bit_score(BIT_FIXED)}")
+    bit_tests = [{"name": n, "call": c, "expect": True,
+                  "origin": "llm_guard", "kind": "guard", "prelude": BIT_PRE}
+                 for n, c in BIT_PAIRS]
+    bit_res = SYN.synthesize_patch(BIT_BAG, bit_tests, max_cands=200,
+                                   max_runs=200, timeout=10.0)
+    ck("K5 端到端选中 index-normalize 候选（第三类 bug 进池）",
+       bit_res.new_ok == 7
+       and str(bit_res.desc).startswith("index-normalize@"),
+       f"new_ok={bit_res.new_ok} desc={bit_res.desc}")
+    _orig_sc3 = SYN.synth_candidates
+
+    def _without_index_norm(source, focus, **kw):
+        return [c for c in _orig_sc3(source, focus, **kw)
+                if not c[0].startswith("index-normalize@")]
+
+    SYN.synth_candidates = _without_index_norm
+    try:
+        no_idxnorm = SYN.synthesize_patch(BIT_BAG, bit_tests, max_cands=200,
+                                          max_runs=200, timeout=10.0)
+    finally:
+        SYN.synth_candidates = _orig_sc3
+    ck("K6 反证：撤算子后端到端选不中归一化候选（算子有牙）",
+       not (no_idxnorm.patch and "k += self.len" in no_idxnorm.patch),
+       f"desc={no_idxnorm.desc} new_ok={no_idxnorm.new_ok}")
+
     print(f"\n结果：{'全绿' if not FAILS else 'FAIL ' + str(len(FAILS))}")
     for f in FAILS:
         print("  -", f)
