@@ -13061,4 +13061,9 @@ diffs 空）；原参数 `python3 -m aether.check --json` 后台 **35m00s**、EX
 
 ═══ 六、全量与 CI 收口 ═══
 
-（待回填）
+- 原参数全量 35m26s EXIT=0 首跑即绿：`139 scripts/141 runs`、
+  `counts={pass:141, fail:0, skip:0, timeout:0, error:0}`、`ok=true`（`/tmp/v6_r201_full.json`；
+  ⛔ 权威判据顶层 counts+ok，不用 runs[].ok 自算）。verify `ok=true` census 40/40、39/40、40/40。
+- README §215 提交 `1a1aa77` CI run `47816514433` jobs API 三档全 `success`
+  （`146619951993`/`146619952512`/`146619952450`）。
+- ⛔ 全量与 CI 只证明零产品改动无回归、不推翻射程结论；回填后不再改 README 避免无限循环。
