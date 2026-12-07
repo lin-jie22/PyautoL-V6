@@ -313,6 +313,110 @@ def main():
        and both["origin"] == "llm_generated",
        str({k: both.get(k) for k in ("n_f2p", "n_guards", "origin")}))
 
+    # ── I：r197 落地——slice-normalize 前置算子（r198） ──────────
+    #: 离线 toy：dead slot 导致 apparent/real 索引错位，复现 609cabe slicing 形态。
+    #: ⛔ 不依赖 /tmp 真实源码；判据侧零 oracle（fresh 参照物）。
+    SLICE_BAG = '''\
+class Bag:
+    def __init__(self, items):
+        self.items = list(items)
+        self.dead = []
+    def __len__(self):
+        return len(self.items) - len(self.dead)
+    def __iter__(self):
+        return iter([v for v in self.items if v is not None])
+    def _real(self, i):
+        r = i
+        for d in self.dead:
+            if r >= d:
+                r += 1
+        return r
+    def _get_real_index(self, index):
+        if index < 0:
+            index += len(self)
+        return self._real(index)
+    def pop(self, i):
+        real = self._real(i)
+        v = self.items[real]
+        self.items[real] = None
+        self.dead.append(i)
+        self.dead.sort()
+        return v
+    def iter_slice(self, start, stop):
+        if start is not None:
+            start = self._get_real_index(start)
+        if stop is not None:
+            stop = self._get_real_index(stop)
+        return list(self)[start:stop]
+    def __getitem__(self, key):
+        if isinstance(key, slice):
+            return self.iter_slice(key.start, key.stop)
+        return list(self)[self._get_real_index(key)]
+'''
+    SLICE_PRE = {"p0": "x = Bag(range(10))", "p1": "x.pop(2)",
+                 "p2": "fresh = Bag(list(x))"}
+    SLICE_PAIRS = [("s1", "list(x[1:4]) == list(fresh[1:4])"),
+                   ("s2", "list(x[-3:]) == list(fresh[-3:])")]
+    SLICE_FIXED = SLICE_BAG.replace(
+        "        if start is not None:\n            start = self._get_real_index(start)\n",
+        "        if start is not None and start < 0:\n"
+        "            start = max(len(self) + start, 0)\n").replace(
+        "        if stop is not None:\n            stop = self._get_real_index(stop)\n",
+        "        if stop is not None and stop < 0:\n"
+        "            stop = max(len(self) + stop, 0)\n")
+
+    def _slice_score(src):
+        ex = run_in_sandbox(
+            src, [{"name": n, "call": c, "expect": True} for n, c in SLICE_PAIRS],
+            timeout=10.0, prelude=SLICE_PRE)
+        return (-1 if ex.import_error
+                else sum(1 for r in ex.results if r.get("passed")))
+
+    slice_cands = SYN.synth_candidates(SLICE_BAG, ["Bag"], max_cands=200)
+    op_cands = [c for c in slice_cands
+                if c[0].startswith("slice-normalize@iter_slice@")]
+    ck("I1 前置算子产出 1 个 slice-normalize 候选",
+       len(op_cands) == 1, str([c[0] for c in op_cands]))
+    ck("I2 算子候选前置（非追加末尾）",
+       bool(slice_cands) and slice_cands[0][0].startswith("slice-normalize@"),
+       str([c[0] for c in slice_cands[:3]]))
+    ck("I3 反证：已归一化源码产出 0 候选（算子非恒产）",
+       [c for c in SYN.synth_candidates(SLICE_FIXED, ["Bag"], max_cands=200)
+        if c[0].startswith("slice-normalize@")] == [],
+       str([c[0] for c in SYN.synth_candidates(SLICE_FIXED, ["Bag"], max_cands=200)
+            if c[0].startswith("slice-normalize@")][:3]))
+    ck("I4 broken 0/2 且算子候选 2/2",
+       _slice_score(SLICE_BAG) == 0 and bool(op_cands)
+       and _slice_score(op_cands[0][1]) == 2,
+       f"broken={_slice_score(SLICE_BAG)} "
+       f"op={_slice_score(op_cands[0][1]) if op_cands else 'none'}")
+    sl_tests = [{"name": n, "call": c, "expect": True,
+                 "origin": "llm_guard", "kind": "guard", "prelude": SLICE_PRE}
+                for n, c in SLICE_PAIRS]
+    sl_res = SYN.synthesize_patch(SLICE_BAG, sl_tests, max_cands=200,
+                                  max_runs=200, timeout=10.0)
+    ck("I5 端到端选中前置算子候选（真修复级）",
+       sl_res.new_ok == 2 and str(sl_res.desc).startswith("slice-normalize@"),
+       f"new_ok={sl_res.new_ok} desc={sl_res.desc}")
+    #: ⛔ 反证口径：零 oracle 判据本身可被凑数解骗过（r193/r195），
+    #:    所以不能要求「撤算子后无满分候选」；正确判据与 r196/r197 同款：
+    #:    撤算子后端到端选不中归一化形态的候选（先到占位才是算子的牙）。
+    _orig_sc = SYN.synth_candidates
+
+    def _without_slice(source, focus, **kw):
+        return [c for c in _orig_sc(source, focus, **kw)
+                if not c[0].startswith("slice-normalize@")]
+
+    SYN.synth_candidates = _without_slice
+    try:
+        no_res = SYN.synthesize_patch(SLICE_BAG, sl_tests, max_cands=200,
+                                      max_runs=200, timeout=10.0)
+    finally:
+        SYN.synth_candidates = _orig_sc
+    ck("I6 反证：撤前置算子后端到端选不中归一化候选（算子有牙）",
+       not (no_res.patch and "max(len(self)" in no_res.patch),
+       f"desc={no_res.desc} new_ok={no_res.new_ok}")
+
     print(f"\n结果：{'全绿' if not FAILS else 'FAIL ' + str(len(FAILS))}")
     for f in FAILS:
         print("  -", f)

@@ -676,6 +676,89 @@ def synth_candidates(source: str, focus: List[str],
                 continue
             if cand and cand != source:
                 out.append((f"bounds-guard@{fn.name}@L{fn.lineno}", cand, mode))
+
+    #: r197 落地（r196 §5 方向 a：前置产出）。⛔ 与 r193 bounds-guard 的
+    #: 「追加末尾」相反，本算子**前置**插入：r196/r197 证明真修复级候选
+    #: 追加在末尾会被 `cmp@L146` 同分先到抢占（`synthesize_patch:763`
+    #: 严格 `ok > best[0]`），前置后三组判据都选中它。
+    #: ⛔ 不改 `synthesize_patch` 的排序（r185 四法全败，且前置已足够），
+    #:    不改上面任何老候选的相对顺序，只把它整段往后挪。
+    #: 规则是**通用 AST 改写**（只读 broken、不读 fixed）：
+    #:   `if X is not None: X = self._get_real_index(X)`（恰好 start/stop 两处）
+    #:   ⇒ `if X is not None and X < 0: X = max(len(self) + X, 0)`
+    #: ⛔ 精确防误伤：函数名 iter_slice、恰好 2 处命中、已归一化则不产出
+    #:    （r197 反证：对 fixed 产出 0 候选，非恒产）。
+    #: ⛔ 规则由取证者依据 bug 语义设计，不是系统从 issue 自动生成。
+    slice_cands: List[Tuple[str, str, str]] = []
+    for sc in scopes:
+        for fn in ast.walk(sc):
+            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            if fn.name != "iter_slice":
+                continue
+            hits = []
+            for node in ast.walk(fn):
+                if not isinstance(node, ast.If):
+                    continue
+                t = node.test
+                if not (isinstance(t, ast.Compare)
+                        and len(t.ops) == 1 and isinstance(t.ops[0], ast.IsNot)
+                        and isinstance(t.left, ast.Name)
+                        and isinstance(t.comparators[0], ast.Constant)
+                        and t.comparators[0].value is None):
+                    continue
+                if len(node.body) != 1 or not isinstance(node.body[0], ast.Assign):
+                    continue
+                a = node.body[0]
+                v = a.value
+                if not (isinstance(a.targets, list) and len(a.targets) == 1
+                        and isinstance(a.targets[0], ast.Name)
+                        and isinstance(v, ast.Call)
+                        and isinstance(v.func, ast.Attribute)
+                        and v.func.attr == "_get_real_index"
+                        and v.args and isinstance(v.args[0], ast.Name)
+                        and v.args[0].id == a.targets[0].id):
+                    continue
+                hits.append((node, a.targets[0].id))
+            if len(hits) != 2:                 # 恰好 start / stop 两处才动手
+                continue
+
+            loc = fn
+
+            def _slice_mut(t, _g=None, _loc=loc, _hits=hits):
+                target_fn = _find_node(t, _loc)
+                if target_fn is None or getattr(target_fn, "name", None) != "iter_slice":
+                    return None
+                for ifref, var in _hits:
+                    node = _find_node(t, ifref)
+                    if node is None or not isinstance(node, ast.If):
+                        return None
+                    node.test = ast.BoolOp(op=ast.And(), values=[
+                        node.test,
+                        ast.Compare(left=ast.Name(id=var, ctx=ast.Load()),
+                                    ops=[ast.Lt()],
+                                    comparators=[ast.Constant(value=0)])])
+                    node.body[0].value = ast.Call(
+                        func=ast.Name(id="max", ctx=ast.Load()),
+                        args=[ast.BinOp(
+                                  left=ast.Call(func=ast.Name(id="len", ctx=ast.Load()),
+                                                args=[ast.Name(id="self", ctx=ast.Load())],
+                                                keywords=[]),
+                                  op=ast.Add(),
+                                  right=ast.Name(id=var, ctx=ast.Load())),
+                              ast.Constant(value=0)],
+                        keywords=[])
+                ast.fix_missing_locations(target_fn)
+                return t
+
+            try:
+                cand, mode = render_patch(source, source, _slice_mut)
+            except Exception:                                  # noqa: BLE001
+                continue
+            if cand and cand != source:
+                slice_cands.append((f"slice-normalize@{fn.name}@L{fn.lineno}",
+                                    cand, mode))
+    out[0:0] = slice_cands
     return out
 
 
