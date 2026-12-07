@@ -13067,3 +13067,42 @@ diffs 空）；原参数 `python3 -m aether.check --json` 后台 **35m00s**、EX
 - README §215 提交 `1a1aa77` CI run `47816514433` jobs API 三档全 `success`
   （`146619951993`/`146619952512`/`146619952450`）。
 - ⛔ 全量与 CI 只证明零产品改动无回归、不推翻射程结论；回填后不再改 README 避免无限循环。
+
+### 216. r202 第三类负索引归一化算子产品落地 —— 第三 bug 进池端到端选中（2026-12-07）
+
+承接 r201 §4「扩候选生成算子覆盖第三类负索引形态」与用户「继续」（同 r200 先例）：
+
+═══ 一、新算子 index-normalize（与三算子严格互斥） ═══
+- 识别 `__getitem__` 内父 If（如 `if type(k) is int:`）+ 内层
+  `if k >= <len-expr>: raise IndexError(k)`（有上界、无 `var +=` 归一化）。
+- 改写为 `if k < 0: k += <len-expr>` + `if k < 0 or k >= <len-expr>: raise`
+  （标准 Python 负索引语义，非抄 fixed）；只读 broken AST；参数名任意。
+- 互斥逐字依据：bounds-guard 认参数名 `index`+`Lt/LtE`+`len()` guard；
+  slice-normalize/slice-indices 只认 `iter_slice`；本算子只认 `__getitem__` 上界 `Gt/GtE`。
+- 候选产出实测：bits-broken 1 / bits-fixed 0 / neg 0 / slice 0 / barrel 0（严格互斥 + fixed 反证）。
+- ⛔ 有产品改动两文件：`aether/synthesize.py`（+101 行）、`tests/contract_llm_f2p_test.py`（+93 行 K1–K6）；
+  未改判据/阈值/排序/三老算子/老候选顺序。规则由取证者设计、非系统自动生成。
+
+═══ 二、真实 bug 端到端（产品代码，四个零 oracle） ═══
+- 5eb6cc0 Bits：`base=3 new=7 desc=index-normalize@__getitem__@L169 n_cands=121 n_ran=97`，
+  SEM 7/7 = fixed 7/7（broken 3/7）。
+- d0a284f `base=0 new=4 desc=bounds-guard@_get_real_index@L158 n_cands=218 n_ran=209`；
+  609cabe `base=0 new=4 desc=slice-normalize@iter_slice@L392 n_cands=203 n_ran=194`；
+  448b1db `base=0 new=5 desc=slice-indices@iter_slice@L170 n_cands=214 n_ran=212`。
+- 后三组与 r198/r200 逐字一致、三算子互不抢占、老 bug 不回归。
+
+═══ 三、契约 K 组与量具自证 ═══
+- K1 产出 / K2 三算子互斥 / K3 fixed 反证 / K4 broken 3/7+算子 7/7 / K5 端到端选中 / K6 撤算子反证，全绿。
+- 量具坑：toy 初版把 `if k >= self.len` 放函数体顶层，与上界父 If 定位不对齐致算子产出 0
+  （r74「先证被测过」）；补外层 `if type(k) is int:` 与真实 Bits 同构后消除。
+
+═══ 四、结论与边界 ═══
+- ⛔ 单 bug（5eb6cc0）+ 三老 bug 不回归，不外推其他 bug/setup/全量之外的生产；
+  「通用」仍指特定 AST 模式前置算子、非通用负索引修复能力；规则非系统自动生成、
+  候选补丁非发布修复未接 repair 默认链；默认输出与接 repair 链须另行拍板；
+  **生产端到端真修复仍 0**。
+- 报告：`V6-r202-第三类负索引归一化算子产品落地-第三bug进池端到端选中-20261207.md`；X31 登记全表 OK。
+
+═══ 六、全量与 CI 收口 ═══
+
+（待回填）
