@@ -12890,3 +12890,60 @@ head `4e5faa3`/`67fcf64`/`97f8d17`；骨架仅 11-10 历史 3 份，无需 park�
 （job id `146490349784` / `146490350078` / `146490350248`，不取顶层缓存结论）。
 全量与 CI 只证明产品改动未引入回归，不把单 bug 成功外推为通用修复能力，
 也不改变生产端到端真修复仍 0。
+
+### 213. ⛔ **r198 前置 slicing 算子外推复核：同名 iter_slice 的第二 bug 上射程为零 —— 进池瓶颈非排序**（2026-12-07）
+
+═══ 一、归档区间与前置 ═══
+
+承接 §212（r198）的边界声明「单 bug、不外推」。本节归档 r199：**纯只读取证、
+零产品改动**（HEAD `aed4411` 未动），检验 r198 前置算子能否外推到第二个
+同类真实 bug。逐字正文见 workspace 报告
+`V6-r199-slicing前置算子外推复核-同名iter_slice第二bug射程为零-20261207.md`
+与 X28；本节只留结论与读数。
+
+═══ 二、第二 bug 与判据自证 ═══
+
+- 上游 boltons `448b1db`（"Normalize BarrelList slice bounds and reverse steps"）：
+  `BarrelList.iter_slice` 的 forward/reverse 边界未归一化，与 609cabe
+  **同函数名、同 bug 类**，但 broken 源码无 `self._get_real_index(X)` 守卫。
+- 判据取上游回归 `list(value[key]) == reference[key]` 形态，fresh 参照物
+  `list(range(8))`，**判据侧零 oracle**。F2P 五条 reverse-step
+  broken **0/5** / fixed **5/5**；CONTROL 五条双 5/5；SEM broken 0/5 / fixed 5/5。
+  ⇒ 有牙，排除判据没牙导致的假阴性。
+
+═══ 三、算子射程与端到端 ═══
+
+| 面 | 读数 |
+|---|---|
+| `slice-normalize@` 候选数 | broken **0** / fixed **0** |
+| F2P5 端到端 | `base=0 new=0 desc=（空） n_cands=213 n_ran=211 focus=('BarrelList',)` |
+| F2P5+CTRL5 | `base=5 new=0`（同 n_cands/n_ran） |
+
+r198 算子的「通用」实际射程是**特定 AST 模式**：函数名 `iter_slice` 不够，
+必须恰好两处 `if X is not None: X = self._get_real_index(X)`。前置只解决
+同分先到抢占（r196/r197），**不解决池里没有真修复级候选**。
+
+═══ 四、两个正对照（排除假阴性） ═══
+
+- **候选侧 oracle 注入**：把 `fixed_barrel.py` 全文前置插入候选池
+  （判据侧仍零 oracle），得
+  `base=0 new=5 desc=oracle_truefix@iter_slice n_cands=214 n_ran=212`
+  ⇒ 链路完全能选中真修复，`new=0` 不是判据/排序/量具坏。
+- **同源对拍 r198**：同一环境跑 J4_A 逐字复现
+  `base=0 new=4 desc=slice-normalize@iter_slice@L392 n_cands=203 n_ran=194 operator_selected=True`
+  ⇒ 量具未退化。
+
+═══ 五、结论与边界 ═══
+
+- ⇒ `new=0` 唯一原因是**候选池缺席（进池瓶颈）**，与 r195 同构；
+  r198 端到端成功不外推到第二个 slicing bug，即使同函数名同类 bug。
+- ⛔ §212「通用 slicing 算子」措辞应收窄为「特定 AST 模式算子」；
+  本轮**不回改产品**、不翻案 r198 读数。① 默认输出仍不拍板、
+  ③ 接 repair 链仍不动。
+- ⛔ 只测一个 bug / 一个主 setup / 一个候选池口径；不外推其他 bug、
+  其他 setup、全量之外的生产行为；规则非系统自动生成、候选补丁非发布修复、
+  **生产端到端真修复仍 0**。
+
+═══ 六、全量与 CI 收口 ═══
+
+（待回填）
