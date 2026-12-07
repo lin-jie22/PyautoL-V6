@@ -12946,4 +12946,12 @@ r198 算子的「通用」实际射程是**特定 AST 模式**：函数名 `iter
 
 ═══ 六、全量与 CI 收口 ═══
 
-（待回填）
+全量前 `realrepo_baseline.py verify --json` `ok=true`（三仓库 census 40/39/40，
+head `4e5faa3`/`67fcf64`/`97f8d17`，diffs 空）。原参数
+`python3 -m aether.check --json` 后台 **36m23s**、EXIT=0 首跑即绿：
+`139 scripts / 141 runs / pass=141 fail=0 skip=0 timeout=0 error=0 ok=true`
+（产物 `/tmp/v6_r199_full.json`）。README §213 提交 `b87c405` 已推 `origin/main`；
+CI run `47795252330` 的 jobs API 三档 **check (3.11) / (3.12) / (3.13) 全 `success`**
+（job id `146547279029` / `146547279167` / `146547278713`）。
+⛔ 纯文档改动 + 零产品改动，全量与 CI 只证明未引入回归，
+不推翻外推复核结论、不改变生产端到端真修复仍 0。
