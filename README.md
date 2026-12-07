@@ -12795,6 +12795,14 @@ back 组选中补丁在三面分别 4/4、1/1、2/2——**判据全过却不是
 
 ═══ 八、全量与 CI 收口 ═══
 
-本节归档为纯文档改动，全量/CI 读数与提交 hash 以产物为准，
-回填在报告 §8 与 X25（不在文档内自指）。全量与 CI 只证明零产品改动未引入回归，
-不推翻本节结论，也不改变生产端到端真修复仍 0。
+本节归档为纯文档改动，全量/CI 读数已回填在报告 §8 与 X25：
+全量前 `realrepo_baseline.py verify --json` 后台 `ok=true`
+（三仓库 census 40/39/40；骨架仅 11-10 历史 3 份，无需 park）。
+原参数后台 `python3 -m aether.check --json` **25m27s 首跑即绿**：
+`n_scripts=139 n_runs=141 pass=141 fail=0 skip=0 timeout=0 error=0 ok=true`、`nonpass=[]`
+（产物 `/tmp/v6_r196_full.json`）。
+README 提交 `ca807fb`（`5e21755..ca807fb`）已推 `origin/main`；CI run `47763197859`
+的 jobs API 三档 **check (3.11) / (3.12) / (3.13) 全 `success`**
+（job id `146442274493` / `146442274349` / `146442274175`，不取顶层缓存结论）。
+全量与 CI 只证明零产品改动未引入回归，不推翻本节结论，
+也不改变生产端到端真修复仍 0。
