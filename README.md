@@ -12955,3 +12955,59 @@ CI run `47795252330` 的 jobs API 三档 **check (3.11) / (3.12) / (3.13) 全 `s
 （job id `146547279029` / `146547279167` / `146547278713`）。
 ⛔ 纯文档改动 + 零产品改动，全量与 CI 只证明未引入回归，
 不推翻外推复核结论、不改变生产端到端真修复仍 0。
+
+### 214. ✅ **通用 slice-indices 前置算子让第二 bug 真修复候选进池 —— 三 bug 互不抢占**（2026-12-07）
+
+═══ 一、归档区间与前置 ═══
+
+承接 §213（r199）「下一步只能扩候选生成算子」与用户「继续」。本节归档 r200：
+**有产品改动**，仅 `aether/synthesize.py`（新前置算子）与
+`tests/contract_llm_f2p_test.py`（契约 J 组，115 行）；写本节前 HEAD `9d1c664`。
+逐字正文见 workspace 报告
+`V6-r200-通用slice-indices算子产品落地-第二bug进池端到端选中-20261207.md`
+与 X29；本节只留结论与读数。
+
+═══ 二、新算子与互斥 ═══
+
+- 识别**另一类**手写切片边界归一化（只读 broken AST）：
+  `iter_slice` + `(step is not None and step < 0)` + `(X += len(self))` +
+  `reversed` 翻转 ⇒ 用 Python 标准库 `slice(...).indices(length)` 归一化。
+  ⛔ 语义来自标准库、不是抄 fixed；规则由取证者设计，非系统自动生成。
+- 与 r198 `slice-normalize` **严格互斥**：
+
+| 源码 | slice-indices | slice-normalize |
+|---|---|---|
+| barrel-broken (`448b1db^`) | 1 | 0 |
+| barrel-fixed (`448b1db`) | 0（反证） | 0 |
+| slice-broken (`609cabe`) | 0 | 1 |
+
+═══ 三、三 bug 端到端（产品代码，零 oracle） ═══
+
+| bug | base / new | 选中 desc | n_cands | n_ran |
+|---|---|---|---|---|
+| 448b1db BarrelList（F2P5） | 0 / **5** | `slice-indices@iter_slice@L170` | 214 | 212 |
+| 609cabe IndexedSet（J4_A） | 0 / 4 | `slice-normalize@iter_slice@L392` | 203 | 194 |
+| d0a284f negative-index（NEG_J） | 0 / 4 | `bounds-guard@_get_real_index@L158` | 218 | 209 |
+
+后两组与 §212 逐字一致；`448b1db` 选中补丁 `iter_slice` 函数体与上游 fixed
+逐字一致、SEM 5/5 与 fixed 逐点一致（broken 0/5）。判据/阈值/排序/bounds-guard/
+老候选顺序**全部未改**。
+
+═══ 四、契约 J 组与量具自证 ═══
+
+J1–J6 全绿（产出/互斥/fixed 反证/broken0-3+算子3-3/端到端选中/撤算子反证），
+H/I/J 全绿。量具自证三处：toy 用 `list(...)[...]` 与产品 `islice` 形态不对齐
+致 J4/J5 假失败（按 r74 先证被测过，改玩具与真实 BarrelList 同构后消除）；
+判据 `b[:-2:-2]` 在 toy broken 上恰好通过，换成 `b[::-2]`；
+`render_patch` 去注释空行致全文 ≠ fixed，按函数体逐字对齐。
+
+═══ 五、边界 ═══
+
+⛔ 仍是单 bug（448b1db）+ 两个老 bug 不回归验证，不外推其他 bug/setup/生产；
+规则非系统自动生成、候选补丁非发布修复、未接 `repair` 默认链；
+①默认输出 / ③接 repair 链仍须另行拍板；**生产端到端真修复仍 0**。
+全量与 CI 只证明未引入回归。
+
+═══ 六、全量与 CI 收口 ═══
+
+（待回填）
