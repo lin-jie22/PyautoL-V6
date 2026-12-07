@@ -12806,3 +12806,87 @@ README 提交 `ca807fb`（`5e21755..ca807fb`）已推 `origin/main`；CI run `47
 （job id `146442274493` / `146442274349` / `146442274175`，不取顶层缓存结论）。
 全量与 CI 只证明零产品改动未引入回归，不推翻本节结论，
 也不改变生产端到端真修复仍 0。
+
+### 212. ✅ **通用 slicing 算子前置产出即端到端选中真修复级候选 —— 不改排序、老 bug 不回归**（2026-12-07）
+
+═══ 一、归档区间与前置 ═══
+
+承接 §211（r196）的后续④与 r197 取证。r197 已证三件事：通用 AST 算子
+（只读 broken、不读 fixed）能产出判据满分且语义与 fixed 逐点一致的候选；
+front 入池即被选中、back 追加仍被 `cmp@L146` 抢占；方向 (c) 判据扩层
+无法区分凑数解。本节归档 r198：**把该算子前置落地到产品代码**。
+逐字正文见 workspace 报告
+`V6-r198-slicing前置算子产品落地-端到端选中真修复级候选-20261207.md`
+与 X27；本节只留结论与读数。
+
+═══ 二、产品改动（两文件，不改判据/排序） ═══
+
+- `aether/synthesize.py:synth_candidates()` 在 `return out` 前新增通用 AST 算子：
+  `iter_slice` 内恰好两处 `if X is not None: X = self._get_real_index(X)`
+  ⇒ `if X is not None and X < 0: X = max(len(self) + X, 0)`；
+  以 `out[0:0] = slice_cands` **前置**插入（与 §209 的 bounds-guard 追加末尾相反）。
+- 三处防误伤：函数名限定 `iter_slice`、命中数恰好 2、`_find_node` 坐标重定位 +
+  `name` 自检（对已归一化源码产出 0 候选）。
+- ⛔ **未改**判据口径/阈值、`synthesize_patch:763` 的 `ok > best[0]` 排序、
+  r193 bounds-guard 算子、老候选相对顺序与描述、F2P 主链。
+- `tests/contract_llm_f2p_test.py` 新增 I1–I6，用自包含 `Bag` toy 复现
+  dead-slot apparent/real 索引错位（不依赖 /tmp 真实源码）。
+
+═══ 三、真实 bug 609cabe 端到端读数 ═══
+
+| 判据组 | base / new | 选中 desc | n_cands | n_ran | 判据外 SEM |
+|---|---|---|---|---|---|
+| J4_A | 0 / 4 | `slice-normalize@iter_slice@L392` | 203 | 194 | 4/5 |
+| J4_A+LEGAL | 1 / 5 | `slice-normalize@iter_slice@L392` | 203 | 194 | 4/5 |
+| J4_A+BIG | 0 / 6 | `slice-normalize@iter_slice@L392` | 203 | 194 | 4/5 |
+
+三组判据**全部选中前置算子候选**；选中补丁 SEM 4/5 与 fixed 逐点一致
+（broken 1/5），是语义等价真修复级解而非凑数解。算子对 broken/fixed/
+negative-index 源码分别产出 1 / 0 / 0 候选（非恒产、不误伤）。
+
+═══ 四、老 bug d0a284f 不回归 ═══
+
+按 r194 原文口径（三条 `raises_*` helper + 第四判据 `x[-1] == ref[-1]`）：
+
+```text
+base=0 new=4 desc=bounds-guard@_get_real_index@L158 n_cands=218 n_ran=209 focus=('IndexedSet',)
+```
+
+与 r194 实施时逐字一致；前置算子未改变老 bug 的候选数与选中项。
+
+═══ 五、契约与量具自证 ═══
+
+- 契约 A–I 全绿：I1 产出、I2 首位置（前置非追加）、I3 fixed 反证 0、
+  I4 broken 0/2 + 算子 2/2、I5 端到端选中、I6 撤算子反证。
+- 量具自证两处：验证探针漏放 `raises_*` helper ⇒ 假回归 `base=1 new=0`
+  （按 r194 原文补齐后消除）；I6 初版误要求「撤算子后无满分候选」，
+  toy 上 5+ 个凑数解满分（r193/r195 的现象复现），改为与 r196/r197 同款的
+  「撤算子后端到端选不中归一化候选」后通过。满分凑数解读数不掩盖。
+
+═══ 六、边界与分寸 ═══
+
+- ⛔ 单 bug（609cabe）/ 单一主 setup + 1 扩面（J4_A+LEGAL/BIG）；不外推其他 bug、
+  其他 setup、全量结论之外的生产行为。
+- ⛔ 规则由取证者依据 bug 语义设计，**不是系统从 issue 自动生成的修复**；
+  候选补丁非发布修复、**未接 `repair` 默认链**；契约 toy 是对真实机制的最小复现。
+- ⛔ **生产端到端真修复仍 0**；全量与 CI 只证明改动未引入回归。
+
+═══ 七、后续 ═══
+
+- ①「默认输出」仍不拍板（r195 否定外推、r197 方向 (c) 反证）；
+  ③ 接 repair 链仍不动（须另行拍板，且本轮候选只在 slicing 单 bug 上验证）。
+- 本节是 r181 以来第一次把只读取证结论真正落到产品候选算子，但仍是**单 bug
+  证据**，不是通用自动修复能力。
+
+═══ 八、全量与 CI 收口 ═══
+
+全量前 `realrepo_baseline.py verify --json` 后台 `ok=true`（三仓库 census 40/39/40，
+head `4e5faa3`/`67fcf64`/`97f8d17`；骨架仅 11-10 历史 3 份，无需 park）。
+原参数 `python3 -m aether.check --json` 后台 **27m03s 首跑即绿**：
+`139 scripts / 141 runs / pass=141 fail=0 skip=0 timeout=0 error=0 ok=true`、
+`nonpass=[]`（产物 `/tmp/v6_r198_full.json`）。
+产品改动提交 `e20d193`（`0ac865a..e20d193`）已推 `origin/main`；CI run `47778164901`
+的 jobs API 三档 **check (3.11) / (3.12) / (3.13) 全 `success`**
+（job id `146490349784` / `146490350078` / `146490350248`，不取顶层缓存结论）。
+全量与 CI 只证明产品改动未引入回归，不把单 bug 成功外推为通用修复能力，
+也不改变生产端到端真修复仍 0。
