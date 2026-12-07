@@ -13020,3 +13020,45 @@ diffs 空）；原参数 `python3 -m aether.check --json` 后台 **35m00s**、EX
 `146584121854` 与 `146584479419`/`146584479514`/`146584478815`）。
 ⛔ 全量与 CI 只证明产品改动未引入回归，不把单 bug 进池成功外推为通用修复能力，
 也不改变生产端到端真修复仍 0。回填读数不再改 README，避免无限回填循环。
+
+### 215. r201 三前置算子合射程复核 —— 第三类负索引 bug 射程为零（2026-12-07）
+
+承接 r198/r200「通用 slicing 算子」的射程问题，做对称复核（纯只读取证、零产品改动）：
+
+═══ 一、范围 ═══
+- 第三类 bug 选 boltons `5eb6cc0`（`mathutils.Bits.__getitem__` 负索引修复），
+  修复形态 `k += self.len` + 下界检查，与三个已覆盖 bug 的 AST 落点均不同：
+  - 609cabe `IndexedSet.iter_slice`（`_get_real_index` 守卫）→ `slice-normalize`
+  - d0a284f `IndexedSet._get_real_index`（负索引归一化+下界）→ `bounds-guard`
+  - 448b1db `BarrelList.iter_slice`（`step<0` 翻转 + `X += len(self)`）→ `slice-indices`
+  - 5eb6cc0 `Bits.__getitem__`（`k += self.len` + 下界）→ **待测**
+- 修复提交信息明说「the way IndexedSet._get_real_index does (d0a284f)」——语义同源、
+  AST 落点完全不同，是检验「特定 AST 模式 vs 通用能力」的干净对照。
+- ⛔ 未改产品代码/判据/阈值/排序；不碰默认输出与接 repair 链两项待拍板。
+
+═══ 二、判据与端到端 ═══
+- 零 oracle 判据 7 条（fresh 参照语义）：4 条 F2P（`b[-1]`/`b[-4]`/`raises_index(b,-5/-10)`）、
+  3 条 control。筛选自证 BROKEN 3/7（F2P 全 FAIL）、FIXED 7/7，import_error 空。
+- 产品端到端：`base/new = 3 0`、desc 空、`n_cands = 120 n_ran = 96`、patch 无 `k += self.len`；
+  候选池三个前置算子产出全 0，只剩老算子 cmp/int±1/binop-flip/combo。
+
+═══ 三、正对照（r74：判无收益先证被测过） ═══
+- 候选侧 oracle 注入：`base=3 new=7 desc=oracle_truefix@__getitem__ n_cands=121 n_ran=97`
+  ⇒ 端到端链路能选中真修复，判据/排序没坏。
+- 同源对拍 r200：`base=0 new=5 desc=slice-indices@iter_slice@L170 n_cands=214 n_ran=212`
+  逐字复现 ⇒ 量具没退化。
+- ⇒ `new=0` 唯一根因是候选池缺席（进池瓶颈），与 r199 同类结论。
+
+═══ 四、结论与边界 ═══
+- 三个前置算子合起来在第三类负索引 bug 上射程为零；r198/r200 的「通用」应理解为
+  **针对特定 AST 模式的前置算子**，不是通用 slicing/索引修复能力。
+- `bounds-guard` 虽与 5eb6cc0 语义同源，但限定 `_get_real_index` 方法名，此 bug 上同样 0
+  ⇒ 语义同源 ≠ AST 射程覆盖。
+- ⛔ 纯只读取证、零产品改动；不回改产品、不翻案 r198/r199/r200；
+  单 bug/单 setup、不外推其他 bug/setup/生产；规则非系统自动生成、候选补丁非发布修复
+  未接 repair 默认链；默认输出与接 repair 链须另行拍板；**生产端到端真修复仍 0**。
+- 报告：`V6-r201-三前置算子合射程复核-第三类负索引bug射程为零-20261207.md`；X30 登记全表 OK。
+
+═══ 六、全量与 CI 收口 ═══
+
+（待回填）
