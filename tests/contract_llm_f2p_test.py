@@ -417,6 +417,121 @@ class Bag:
        not (no_res.patch and "max(len(self)" in no_res.patch),
        f"desc={no_res.desc} new_ok={no_res.new_ok}")
 
+    # ── J：r200 落地——slice-indices 前置算子（r199 外推复核后续） ──
+    #: 离线 toy：手写负索引归一化 + reversed 翻转（复现 448b1db BarrelList 形态）。
+    #: ⛔ 不依赖 /tmp；判据侧零 oracle（fresh 参照物 list(range(n))）。
+    #: ⛔ toy 必须与真实 BarrelList 同构：iter_slice 返回 islice 迭代器、
+    #:    __getitem__ 做 list() 包装；否则产品算子生成的 islice 形态在 toy 上
+    #:    返回迭代器而非 list，判据恒假（r74「判无收益先证被测过」的量具坑）。
+    IDX_BAG = '''\
+from itertools import islice
+class IdxBag:
+    def __init__(self, items):
+        self.items = list(items)
+    def __len__(self):
+        return len(self.items)
+    def __iter__(self):
+        return iter(self.items)
+    def __reversed__(self):
+        return reversed(self.items)
+    def iter_slice(self, start, stop, step=None):
+        iterable = self
+        if start is None:
+            start = 0
+        if stop is None:
+            stop = len(self)
+        if step is not None and step < 0:
+            step = -step
+            start, stop = -start, -stop - 1
+            iterable = reversed(self)
+        if start < 0:
+            start += len(self)
+        if stop < 0:
+            stop += len(self)
+        return islice(iterable, start, stop, step)
+    def __getitem__(self, key):
+        if isinstance(key, slice):
+            return list(self.iter_slice(key.start, key.stop, key.step))
+        return self.items[key]
+'''
+    IDX_PRE = {"p0": "b = IdxBag(list(range(8)))",
+               "p1": "ref = list(range(8))"}
+    IDX_PAIRS = [("j1", "b[::-1] == ref[::-1]"),
+                 ("j2", "b[5:1:-1] == ref[5:1:-1]"),
+                 ("j3", "b[::-2] == ref[::-2]")]
+    #: 已按标准 slice.indices 归一化的反证版本（算子不应产出）
+    IDX_FIXED = IDX_BAG.replace(
+        "        iterable = self\n"
+        "        if start is None:\n"
+        "            start = 0\n"
+        "        if stop is None:\n"
+        "            stop = len(self)\n"
+        "        if step is not None and step < 0:\n"
+        "            step = -step\n"
+        "            start, stop = -start, -stop - 1\n"
+        "            iterable = reversed(self)\n"
+        "        if start < 0:\n"
+        "            start += len(self)\n"
+        "        if stop < 0:\n"
+        "            stop += len(self)\n"
+        "        return islice(iterable, start, stop, step)\n",
+        "        length = len(self)\n"
+        "        start, stop, step = slice(start, stop, step).indices(length)\n"
+        "        if step < 0:\n"
+        "            return islice(reversed(self), "
+        "length - 1 - start, length - 1 - stop, -step)\n"
+        "        return islice(self, start, stop, step)\n")
+
+    def _idx_score(src):
+        ex = run_in_sandbox(
+            src, [{"name": n, "call": c, "expect": True} for n, c in IDX_PAIRS],
+            timeout=10.0, prelude=IDX_PRE)
+        return (-1 if ex.import_error
+                else sum(1 for r in ex.results if r.get("passed")))
+
+    idx_cands_all = SYN.synth_candidates(IDX_BAG, ["IdxBag"], max_cands=200)
+    idx_cands = [c for c in idx_cands_all
+                 if c[0].startswith("slice-indices@iter_slice@")]
+    ck("J1 slice-indices 算子产出 1 个候选",
+       len(idx_cands) == 1, str([c[0] for c in idx_cands]))
+    ck("J2 与 r198 slice-normalize 严格互斥（toy 上老算子 0 候选）",
+       not [c for c in idx_cands_all
+            if c[0].startswith("slice-normalize@")],
+       str([c[0] for c in idx_cands_all
+            if c[0].startswith("slice-normalize@")][:3]))
+    ck("J3 反证：已归一化源码产出 0 候选（算子非恒产）",
+       [c for c in SYN.synth_candidates(IDX_FIXED, ["IdxBag"], max_cands=200)
+        if c[0].startswith("slice-indices@")] == [],
+       "fixed should yield 0")
+    ck("J4 broken 0/3 且算子候选 3/3",
+       _idx_score(IDX_BAG) == 0 and bool(idx_cands)
+       and _idx_score(idx_cands[0][1]) == 3,
+       f"broken={_idx_score(IDX_BAG)} "
+       f"op={_idx_score(idx_cands[0][1]) if idx_cands else 'none'}")
+    idx_tests = [{"name": n, "call": c, "expect": True,
+                  "origin": "llm_guard", "kind": "guard", "prelude": IDX_PRE}
+                 for n, c in IDX_PAIRS]
+    idx_res = SYN.synthesize_patch(IDX_BAG, idx_tests, max_cands=200,
+                                   max_runs=200, timeout=10.0)
+    ck("J5 端到端选中 slice-indices 候选（第二个 bug 进池）",
+       idx_res.new_ok == 3 and str(idx_res.desc).startswith("slice-indices@"),
+       f"new_ok={idx_res.new_ok} desc={idx_res.desc}")
+    _orig_sc2 = SYN.synth_candidates
+
+    def _without_indices(source, focus, **kw):
+        return [c for c in _orig_sc2(source, focus, **kw)
+                if not c[0].startswith("slice-indices@")]
+
+    SYN.synth_candidates = _without_indices
+    try:
+        no_idx = SYN.synthesize_patch(IDX_BAG, idx_tests, max_cands=200,
+                                      max_runs=200, timeout=10.0)
+    finally:
+        SYN.synth_candidates = _orig_sc2
+    ck("J6 反证：撤算子后端到端选不中 slice.indices 候选（算子有牙）",
+       not (no_idx.patch and "slice(start, stop, step).indices" in no_idx.patch),
+       f"desc={no_idx.desc} new_ok={no_idx.new_ok}")
+
     print(f"\n结果：{'全绿' if not FAILS else 'FAIL ' + str(len(FAILS))}")
     for f in FAILS:
         print("  -", f)

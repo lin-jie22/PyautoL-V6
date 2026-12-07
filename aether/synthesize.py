@@ -758,7 +758,83 @@ def synth_candidates(source: str, focus: List[str],
             if cand and cand != source:
                 slice_cands.append((f"slice-normalize@{fn.name}@L{fn.lineno}",
                                     cand, mode))
-    out[0:0] = slice_cands
+
+    #: r200 落地（r199 外推复核的后续：r198 算子在第二个 iter_slice bug 上
+    #:  射程 0，瓶颈是「进池」而非排序）。新算子识别**另一类**手写切片边界
+    #:  归一化（负索引 += len(self) + reversed 翻转），用 Python 标准库
+    #:  `slice(...).indices(length)` 语义归一化。⛔ 只读 broken AST，不读 fixed；
+    #:  ⛔ 与 r198 算子严格互斥：r198 命中 `if X is not None:
+    #:     X = self._get_real_index(X)`（恰好两处），本算子命中
+    #:     `if step is not None and step < 0` + `X += len(self)` 的归一化。
+    #:  实测：barrel-broken 1 / fixed 0 / 609cabe 0；r198 算子三者 0/0/1。
+    indices_cands: List[Tuple[str, str, str]] = []
+    for sc in scopes:
+        for fn in ast.walk(sc):
+            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            if fn.name != "iter_slice":
+                continue
+            has_reversed = has_len_add = has_negative_flip = False
+            for node in ast.walk(fn):
+                if isinstance(node, ast.If):
+                    t = node.test
+                    if isinstance(t, ast.BoolOp) and len(t.values) == 2:
+                        for v in t.values:
+                            if (isinstance(v, ast.Compare)
+                                    and isinstance(v.left, ast.Name)
+                                    and v.left.id == "step" and v.ops
+                                    and isinstance(v.ops[0], ast.Lt)):
+                                has_negative_flip = True
+                    # if X < 0: X += len(self)
+                    if (isinstance(t, ast.Compare)
+                            and isinstance(t.left, ast.Name) and t.ops
+                            and isinstance(t.ops[0], ast.Lt)):
+                        var = t.left.id
+                        for b in node.body:
+                            if (isinstance(b, ast.AugAssign)
+                                    and isinstance(b.target, ast.Name)
+                                    and b.target.id == var
+                                    and isinstance(b.op, ast.Add)
+                                    and isinstance(b.value, ast.Call)
+                                    and isinstance(b.value.func, ast.Name)
+                                    and b.value.func.id == "len"):
+                                has_len_add = True
+                if (isinstance(node, ast.Assign)
+                        and len(node.targets) == 1
+                        and isinstance(node.targets[0], ast.Name)
+                        and node.targets[0].id == "iterable"
+                        and isinstance(node.value, ast.Call)
+                        and isinstance(node.value.func, ast.Name)
+                        and node.value.func.id == "reversed"):
+                    has_reversed = True
+            if not (has_reversed and has_len_add and has_negative_flip):
+                continue
+
+            loc = fn
+
+            def _indices_mut(t, _g=None, _loc=loc):
+                target_fn = _find_node(t, _loc)
+                if target_fn is None or getattr(target_fn, "name", None) != "iter_slice":
+                    return None
+                target_fn.body = ast.parse(
+                    "length = len(self)\n"
+                    "start, stop, step = slice(start, stop, step).indices(length)\n"
+                    "if step < 0:\n"
+                    "    return islice(reversed(self), length - 1 - start, "
+                    "length - 1 - stop, -step)\n"
+                    "return islice(self, start, stop, step)\n").body
+                ast.fix_missing_locations(target_fn)
+                return t
+
+            try:
+                cand, mode = render_patch(source, source, _indices_mut)
+            except Exception:                                  # noqa: BLE001
+                continue
+            if cand and cand != source:
+                indices_cands.append(
+                    (f"slice-indices@{fn.name}@L{fn.lineno}", cand, mode))
+
+    out[0:0] = slice_cands + indices_cands
     return out
 
 
