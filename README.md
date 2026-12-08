@@ -13112,3 +13112,45 @@ diffs 空）；原参数 `python3 -m aether.check --json` 后台 **35m00s**、EX
   （产品 job `146651949292`/`146651949370`/`146651948807`；
   README job `146652436220`/`146652436726`/`146652437114`；期间 403 限流重试取全）。
 - ⛔ 全量与 CI 只证明产品改动无回归、不把单 bug 进池外推为通用能力；回填后不再改 README 避免无限循环。
+
+### 217. r203 四算子真实 bug 射程上界普查 —— 11 个未见 bug 真实覆盖为零（2026-12-08）
+
+承接 r202 §4「规则由取证者设计、非系统自动生成」的疑问。上一轮指出「再加算子边际收益递减」，
+本轮不机械加第五个算子，而是回答决策级问题：**四个算子到底覆盖多少真实 bug 形态？**
+
+═══ 一、口径（射程必要条件 / 保守上界） ═══
+- 扫描 boltons/more-itertools/attrs 三仓库 ~1200 提交，筛 slicing/索引/边界类修复；
+  对 broken 源码跑产品 `synth_candidates` 统计四前置算子候选产出。
+- ⛔ 口径是「候选产出 > 0」= 端到端可修的**必要条件**：连候选都不产出必然修不了；
+  产出≠真修复级。故统计数字是射程**上界**。
+
+═══ 二、结果 ═══
+- 已覆盖对照 4 bug：各产出 1（与 r198–r202 逐字一致）。
+- 未见候选 11 bug：**9 个产出全 0 + 2 个误伤 ⇒ 真实覆盖 0**。
+  - 9 个全 0：a51da82(numeric_range 负步)、81088a5(clamp)、f89d7a3(ichunked n<0)、
+    958990e(sliced n<0)、f1034b0(JSONLIterator seek)、0e6acdf(chunked n<0)、
+    d64a7d6(tail n<0)、0a3084e(daterange step)、43decdd(iter_index 负起止)。
+  - 2 个误伤：4457dec（真实修复=新增 `_get_apparent_index`+改 `index()` 调用）、
+    a180020（`update` flatten 输入）——算子产物改的是无关方法，修不了目标 bug。
+
+═══ 三、代表对照 a51da82（语义同源但 AST 不同） ═══
+- 用 `slice.indices()` 修，与 r200 `slice-indices` 语义同源，但 AST 是 `numeric_range.__getitem__`
+  手写 if/elif 边界判断（非 `iter_slice`）。
+- 量具坑：全文 more.py 有 relative import 致 sandbox base=-1；按 r200 提取同构最小 toy 后重做。
+- 判据零 oracle：BROKEN 3/6、FIXED 5/6（rev_all/rev_step2 干净 F2P；rev_mid toy 期望值算错双 FAIL 已留痕）。
+- 四算子产出 []；端到端 `base=3 new=0 n_cands=76 n_ran=76`；
+  oracle 注入 `base=3 new=5 desc=oracle_truefix@__getitem__` ⇒ 进池瓶颈（与 r199/r201 同类）。
+
+═══ 四、结论与边界 ═══
+- 四算子为四个特定 AST 形态手工设计；11 个未见真实 bug 真实覆盖 0，语义同源的 a51da82
+  也因 AST 落点不同射程为零。**继续加算子是打地鼠**：每新形态需人工设计专用算子+全量+双 CI，
+  而真实形态空间开放（guard/新增方法/flatten/不同 `__getitem__`…）。印证「通用」只是特定 AST 模式、
+  规则非系统自动生成。
+- ⛔ 纯只读取证、零产品改动；单仓库快照+手工筛选非系统抽样，上界≠精确覆盖率；
+  不外推其他 bug/setup/生产；不回改产品、不翻案 r198–r202；
+  默认输出与接 repair 链须另行拍板；**生产端到端真修复仍 0**。
+- 报告：`V6-r203-四算子真实bug射程上界普查-11个未见bug真实覆盖为零-20261208.md`；X32 全表 OK。
+
+═══ 六、全量与 CI 收口 ═══
+
+（待回填）
