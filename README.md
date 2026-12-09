@@ -13331,4 +13331,6 @@ diffs 空）；原参数 `python3 -m aether.check --json` 后台 **35m00s**、EX
 
 ═══ 四、全量与 CI 收口 ═══
 
-- （回填行待 append）
+- 全量前 `realrepo_baseline.py verify --json` ok=true。原参数 `python3 -m aether.check --json` 后台 **29m36s EXIT=0 首跑即绿**：`139 scripts / 141 runs`，`counts=pass 141 / fail 0 / skip 0 / timeout 0 / error 0`，`ok=true`（`/tmp/v6_r208_full.json`、stderr 0 字节；⛔ 权威判据顶层 counts+ok）。README §222 提交 `71befad` 推 origin/main。
+- CI run `48365666247`（HEAD `71befad`）页面 + jobs API + 逐 job 取证三档 check **全 succeeded**：3.11 `148523823714` 12m18s / 3.12 `148523824426` 20m03s / 3.13 `148523824286` 21m53s，顶层 `Success`（3 条 Node 20 deprecated 警告非失败；本次 CI 明显偏慢 3.13 耗 21m53s，低频 60s 轮询未触发限流，第二个等待窗口捕获 completed）。
+- ⛔ 全量与 CI 只证明零产品改动未引入回归，不推翻 §2 观察与 §3 推断（语义角色表示能力上界坐实、维持 r179 no-go）；回填后不再改 README 避免循环。
