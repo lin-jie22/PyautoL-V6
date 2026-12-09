@@ -13236,3 +13236,33 @@ diffs 空）；原参数 `python3 -m aether.check --json` 后台 **35m00s**、EX
 - 原参数全量 **32m39s EXIT=0 首跑即绿** `139 scripts/141 runs`、`counts=pass 141 fail 0 ok=true`（`/tmp/v6_r205_full.json`，权威判据顶层 counts+ok）。
 - CI run `48239693782`（`fe7a6bb`）jobs API 三档 check (3.11)/(3.12)/(3.13) 全 `success`（job `148083415755`/`148083415472`/`148083415533`）。
 - ⛔ 全量与 CI 只证明零产品改动无回归、不推翻客观特征触顶与条件 no-go 结论；回填后不再改 README 避免循环。
+
+---
+
+### 220. r206 重开 r179 语义标注取证：BOOL_OP 撞车被 LLM 语义角色拆开，可行性正面但边界未验（2026-12-09）
+
+用户拍板「重开 r179 语义取证」后的只读取证、零产品改动、LLM 只在生成侧。判据裁定纯规则不调 LLM（守 r179「判据裁定权不让」宪法红线）。verdict=semantic_labeling_feasibility_positive_boolop_collision_broken_but_full_sample_and_supply_boundary_unverified。
+
+═══ 一、判据设计（先钉尺子，同源复用 r205 量具）═══
+
+- 命题：LLM 仅凭缺陷版源码 + 参数名（无 diff / 无修复 / 无动作标签）标注数据结构语义角色，能否拆开 r205 客观特征拆不开的 stop/BOOL_OP 撞车（609cabe stop→NORM:MAX vs 0a3084e stop→RETURN）。
+- 直接 import r205 v2 量具的 BUGS/cond_shape/cond_params/body_actions/seg，抽同 20 条样本（判据与被测对象同源）。中性标签空间 9 角色事先定义、非针对本批拟合；判据只看「不同动作是否得到不同标签」，不猜哪标签对应哪动作。
+- 反证组：P 处理组（给源码应 True）、B2 遮蔽（只给参数名应转红）、B1 随机打乱 200 次（应低）、F 固定标注（应转红）、S 稳定性（stop 两条 ×3 次不同 seed）。
+
+═══ 二、观察（决定性正向 + 反证全转红）═══
+
+- OBS-1：P 处理组 BOOL_OP 组 n=7 单值=True：SEQUENCE_SLICE_BOUND→NORM:MAX、ELEMENT_INDEX→RAISE:IndexError、CHUNK_SIZE→RAISE:ValueError、ITERATION_END→RETURN。r205 残余撞车 stop 被拆开：609cabe stop(iter_slice 切片边界)→SEQUENCE_SLICE_BOUND；0a3084e stop(daterange 迭代终点)→ITERATION_END。对照 r205 固定命名词表同组单值=False。⇒ 客观特征触顶处，LLM 语义标注首次拿到判别力。
+- OBS-2（判据有牙，区别于 r205 恒真单值）：B2 遮蔽源码只给参数名→BOOL_OP 单值=False（标签塌缩，判别力非参数名字符串）；B1 随机重排 200 次达单值 0 次、P 真标签=True（判别力来自真实语义标注）；F 全标同角色→False。r205「随机 200/200 单值」是平凡单值不可采信，r206「真 True / 遮蔽随机固定全 False」判据有区分度可采信。
+- OBS-3（负向不可略）：P 全样本 20 条单值=False。0a3084e now 误标 ITERATION_END 与 stop→RETURN 撞；a180020 others 两动作同标 OTHER_ARGUMENT 撞；5eb6cc0 k 三样本同标 ELEMENT_INDEX 但三动作撞。⇒ 只解决 BOOL_OP 组 7 条，非全局解。
+- OBS-4（稳定性受控）：stop 两条 ×3 次 seed 9000/9001/9002 标签全一致。⚠️ temperature=0+固定 seed 的受控稳定，不等于真实供给不波动（r179 宪法红线未验：未测换模型/非固定 seed/长程并发）。
+
+═══ 三、推断与 go/no-go ═══
+
+- INF-1：r205「语义路径 unknown」部分收窄——语义标注在受限 BOOL_OP 组有可观测判别力（非纯未知），但属「可行性正面」非「路径已通」。
+- INF-2 不能据此放开 r179 进 evolve：三关未验——① 全样本单值仍 False（只 7/20）；② 供给稳定性仅受控 seed 成立（r179 明令防的宪法红线）；③ 语义标签能否被下游消费产出端到端真修复零触碰，生产端到端真修复仍 0。
+- go/no-go：语义标注可行性 unknown→正面（限 BOOL_OP 组）；重开 r179 边界（LLM 进 evolve/判据链）no-go、维持现有边界。不是翻案 r205（客观 no-go 与需拍板继续成立），也不是否定 r179（本轮守其生成/裁定分界才拿到干净证据）。定性：证明「LLM 能看懂数据结构语义到足以拆开那组撞车」，但「看懂」≠「系统能用它修 bug」，r171 判别力≠端到端修复的同构警告仍有效。
+- 报告 `V6-r206-重开r179语义标注取证-LLM语义角色拆开BOOLOP撞车-可行性正面但边界未验-20261209.md` §0–§6；X35 登记。
+
+═══ 四、全量与 CI 收口 ═══
+
+- （回填行待 append）
