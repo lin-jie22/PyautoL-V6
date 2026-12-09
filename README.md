@@ -13269,3 +13269,32 @@ diffs 空）；原参数 `python3 -m aether.check --json` 后台 **35m00s**、EX
 - 原参数 `python3 -m aether.check --json` 后台 **28m03s EXIT=0 首跑即绿**：`139 scripts / 141 runs`，`counts=pass 141 / fail 0 / skip 0 / timeout 0 / error 0`，`ok=true`（`/tmp/v6_r206_full.json`、stderr 0 字节；⛔ 权威判据顶层 counts+ok，不用 runs[].ok 自算）。
 - CI run `48290271090`（HEAD `7819517`）页面 + 逐 job 取证三档 check **全 succeeded**：3.11 `148255615197` 13m54s / 3.12 `148255615084` 13m26s / 3.13 `148255614677` 20m24s，顶层 `Success` 总时长 20m28s（3 条 Node 20 deprecated 警告非失败；jobs API 曾 403 限流⇒改页面取证）。回填后不再改 README 避免循环。
 - ⛔ 全量与 CI 只证明零产品改动未引入回归，不推翻 §2 观察与 §3 推断（可行性正面但边界未验、维持 r179 现状）。
+
+---
+
+### 221. r207 语义标注供给稳定性取证：换模型判别力 1/3 崩塌，维持 r179 现状坐实（2026-12-09）
+
+承接 r206 挂起的第②条边界（供给稳定性仅受控 seed 成立），用户「继续」授权按证据链攻之。只读取证、零产品改动、LLM 只在生成侧、判据裁定纯规则不调 LLM。verdict=semantic_labeling_discriminative_power_collapses_across_models_1of3_supply_redline_confirmed_maintain_r179_status_quo。
+
+═══ 一、判据设计（先钉尺子）═══
+
+- ⚠️ 量具决策：判「判别力保持」不判「标签字符串跨模型一致」——后者被标签体系差异污染（7b 用 NUMERIC_BOUND、14b 用 SEQUENCE_SLICE_BOUND），是量具噪声。每模型独立看三要素：BOOL_OP 组(n=7) role→action 单值、stop 拆歧义(609cabe 与 0a3084e 标签不同，不要求跨模型同名)、B2 遮蔽应转红。
+- 供给两维度：M 跨模型(qwen2.5:14b/7b/Qwen3.5-4B 同跑 20 条)、T 非固定供给(14b temperature=0.7 + seed 3001/3002/3003)。复用 r206 的 collect_rows/parse_role/build_prompt(同源)。
+
+═══ 二、观察（决定性负向 + 反证全转红）═══
+
+- OBS-1 换模型判别力 1/3 崩塌：14b BOOL_OP 单值=True 且 stop 拆歧义=True(SEQUENCE_SLICE_BOUND / ITERATION_END)；7b 单值=False、两 stop 同标 NUMERIC_BOUND(退化到 r205 撞车态)、且 ELEMENT_INDEX 跨两动作撞；Qwen3.5-4B 全 <UNPARSED> 连输出格式都不守。⇒ r206 在 14b 拆开的 stop 撞车，换模型即失效。
+- OBS-2 非固定温度对 14b 不构成问题：temp=0.7 三 seed 3/3 满足单值+拆歧义、标签稳定。⇒ r206「受控稳定」的局限精确落在模型维度而非 seed/温度维度；r179 红线具体表现为「换模型即失效、调温度不变」。
+- OBS-3 反证全转红：B2 遮蔽三模型全 False(14b/7b 两 stop 塌到 ITERATION_END、4B 全 UNPARSED)⇒ 判据有牙，判别力非靠背参数名。
+
+═══ 三、推断与 go/no-go ═══
+
+- INF-1 r206 挂起的第②条已验、结论负向：判别力不跨模型保持(1/3)，模型维度是硬边界，r179 宪法红线被坐实并精确定位。
+- INF-2 r206 go/no-go 依据强化而非松动：维持 r179 现状从「防御性保守」升级为「有跨模型崩塌实证支撑」——语义标签接进判据则换模型/版本升级即改变裁定，正是「判据随供给波动」。
+- INF-3 工程可用唯一出路是钉死供给(绑定模型版本+升级全量重验)或让判别力对模型不敏感(未探索)，二者都撞 r179 默认 off 不进 evolve，须拍板不自作主张。
+- go/no-go：维持 r206——语义可行性正面(限 14b+BOOL_OP)；重开 r179 仍 no-go。本轮坐实非翻案，r206/r205/r179 全部继续成立。定性：r206 证「14b 能看懂」、r207 证「换模型就看不懂」——这是可回归性问题，一个只在特定模型成立的判据等于没有判据。
+- 报告 `V6-r207-语义标注供给稳定性取证-换模型判别力1of3崩塌-维持r179现状坐实-20261209.md` §0–§6；X36 登记。
+
+═══ 四、全量与 CI 收口 ═══
+
+- （回填行待 append）
