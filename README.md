@@ -13301,3 +13301,34 @@ diffs 空）；原参数 `python3 -m aether.check --json` 后台 **35m00s**、EX
 - 原参数 `python3 -m aether.check --json` 后台 **33m42s EXIT=0 首跑即绿**：`139 scripts / 141 runs`，`counts=pass 141 / fail 0 / skip 0 / timeout 0 / error 0`，`ok=true`（`/tmp/v6_r207_full.json`、stderr 0 字节；⛔ 权威判据顶层 counts+ok）。
 - CI run `48312697002`（HEAD `1e32b8a`）页面 + 逐 job 取证三档 check **全 succeeded**：3.11 `148333777021` 12m43s / 3.12 `148333776415` 14m58s / 3.13 `148333776709` 16m37s，顶层 `Success` 总时长 16m41s（3 条 Node 20 deprecated 警告非失败；低频 60s 轮询未触发 API 限流）。回填后不再改 README 避免循环。
 - ⛔ 全量与 CI 只证明零产品改动未引入回归，不推翻 §2 观察与 §3 推断（跨模型判别力崩塌、维持 r179 现状坐实）；回填后不再改 README 避免循环。
+
+---
+
+### 222. r208 全样本残余撞车可分性取证：标签粒度细化反噬，语义角色表示能力上界坐实（2026-12-10）
+
+承接 r206 挂起的第①条边界（全样本 role→action 单值仍 False、只 7/20），用户「继续」授权攻之。只读取证、零产品改动、LLM 只在生成侧、判据裁定纯规则。verdict=semantic_role_capacity_ceiling_confirmed_label_granularity_refinement_backfires_boolop_lost_maintain_r179_status_quo。
+
+═══ 一、判据设计（先钉尺子）═══
+
+- 命题：残余撞车是「标签粒度问题（标签对象从参数细化到 (cond,param) 分支即可拆）」还是「语义角色表示能力上界（cond 语义也不足以决定动作）」。
+- ⚠️ 量具纪律：固定 9 中性角色词表防平凡单值；C2 有 confounder（同时改标签粒度+信息量）⇒ 补 C2b 固定信息量=r206 完整源码、只改标签粒度 = 干净对照；C2 隐藏 body 防 LLM 抄动作答案。r179 生成侧/裁定侧分界守住。
+- 对照矩阵：r206 P(参数+完整源码,基线 False/BOOL_OP True) / C1 归因(确定性) / C2(分支+cond-only,有 confounder) / C2b(分支+完整源码,★干净) / C3 无 cond + C4 错 cond + C5 随机(反证)。
+
+═══ 二、观察（决定性负向 + 反证全转红）═══
+
+- OBS-1 C1 归因：5 个多值角色两类来源——条件依赖(f89d7a3 n / 5eb6cc0 k / a180020 others 同参数多 cond 多动作)、跨样本角色撞(ITERATION_END 的 now vs stop、STEP_SIZE 的 m_step vs step、a51da82 key)。
+- OBS-2 C2(cond-only)：全样本 False、stop 从 ITERATION_END 塌成 NUMERIC_BOUND（丢完整源码即失判别力）；有 confounder 仅参考。
+- OBS-3 C2b(干净对照，决定性)：完整源码+分支细分标签，全样本仍 False；**r206 拆开的 BOOL_OP 组从 True 退化为 False**——609cabe start 从 SEQUENCE_SLICE_BOUND 漂到 ITERATION_END 与 stop→RETURN 撞。⇒ 细化标签粒度不但没拆残余撞车，反破坏已得判别力。
+- OBS-4 反证全转红：C3 无 cond / C4 错 cond / C5 随机 200 次 0 命中 / C2b 随机 200 次 0 命中 ⇒ 判据有牙（非恒真），但处理组也转红 ⇒ 判别力不来自标签设计、细化提示脆弱。
+
+═══ 三、推断与 go/no-go ═══
+
+- INF-1 第①条已验负向：残余撞车非标签粒度问题（C2b 干净对照既没拆 k/n/others 又把 BOOL_OP 打回 False），瓶颈在语义角色表示本身，与 r204 cond×body 语义异质、r205 客观触顶深层同构。
+- INF-2 r206「可行性正面」需限定语：其 BOOL_OP 判别力是「完整源码+参数整体角色提示」这一特定问法下的脆弱产物（C2b 改问法即崩），与 r207「换模型即崩」并列为提示维/模型维双不稳。
+- INF-3 三条边界收口：①全样本(本轮负向)、②供给(r207 负向)、③消费链(涉及产品改动须拍板未动)。前两条实证负向，维持 r179 no-go 从防御性保守升级为提示/供给双维实证支撑。
+- go/no-go：维持 r206/r207，语义可行性正面严格限「14b+参数整体角色提示+BOOL_OP 组」；重开 r179 仍 no-go。补证坐实非翻案，r205/r206/r207/r179 全继续成立。定性：r206「14b 按某种问法懂」/r207「换模型不懂」/r208「换问法也不懂且丢掉原来懂的」= 只在特定模型+特定提示成立的判据等于没有判据。生产端到端真修复仍 0。
+- 报告 `V6-r208-全样本残余撞车可分性取证-标签粒度细化反噬-语义角色能力上界坐实-20261210.md` §0–§5；X37 登记。
+
+═══ 四、全量与 CI 收口 ═══
+
+- （回填行待 append）
