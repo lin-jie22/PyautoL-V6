@@ -13297,4 +13297,7 @@ diffs 空）；原参数 `python3 -m aether.check --json` 后台 **35m00s**、EX
 
 ═══ 四、全量与 CI 收口 ═══
 
-- （回填行待 append）
+- 全量前 verify 隐含在基线（本轮零产品改动、仅 README 归档）。
+- 原参数 `python3 -m aether.check --json` 后台 **33m42s EXIT=0 首跑即绿**：`139 scripts / 141 runs`，`counts=pass 141 / fail 0 / skip 0 / timeout 0 / error 0`，`ok=true`（`/tmp/v6_r207_full.json`、stderr 0 字节；⛔ 权威判据顶层 counts+ok）。
+- CI run `48312697002`（HEAD `1e32b8a`）页面 + 逐 job 取证三档 check **全 succeeded**：3.11 `148333777021` 12m43s / 3.12 `148333776415` 14m58s / 3.13 `148333776709` 16m37s，顶层 `Success` 总时长 16m41s（3 条 Node 20 deprecated 警告非失败；低频 60s 轮询未触发 API 限流）。回填后不再改 README 避免循环。
+- ⛔ 全量与 CI 只证明零产品改动未引入回归，不推翻 §2 观察与 §3 推断（跨模型判别力崩塌、维持 r179 现状坐实）；回填后不再改 README 避免循环。
