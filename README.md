@@ -13159,3 +13159,36 @@ diffs 空）；原参数 `python3 -m aether.check --json` 后台 **35m00s**、EX
 - README §217 提交 `12348c7` CI run `48062144829` jobs API 三档全 `success`
   （`147462693000`/`147462692390`/`147462693166`）。
 - ⛔ 全量与 CI 只证明零产品改动无回归、不推翻上界结论；回填后不再改 README 避免无限循环。
+
+---
+
+### 218. r204：修复结构同质语义异质取证 —— AST 模板归纳无判别力（2026-12-09）
+
+承接 r203 §4「继续加算子是打地鼠 / 规则非系统自动生成」，用户「继续」授权自主推进方向①
+（从 broken/fixed 自动生成改写规则攻根因）；方向②投产（默认输出 / 接 repair 链）涉及生产、
+真修复仍 0，不自主开工。**纯只读取证、零产品改动**：不写归纳器、不改产品/判据/排序。
+
+`verdict=repair_ast_shape_homogeneous_but_semantics_heterogeneous_cond_carries_no_discriminative_power_ast_template_induction_infeasible`
+
+- 方法：对 r203 的 15 个真实 bug 取 broken/fixed 源码做 AST 级 diff（不执行源码），三脚本
+  `/tmp/v6_r204_{diffshape,ifdetail,cross}.py`。规避 rule 122：不写归纳器再声称能归纳（必然构造成功），
+  而是先测「归纳依赖的 AST 结构层有没有判别力」。区分观察(AST 签名)/推断(归类)、静态不声称运行。
+- 观察一（结构同质）：15 中 10 个是「函数体内插入 If」；covered 3/4 LOCAL、unseen 7/11 LOCAL。
+- 观察二（语义异质，决定性）：cond×body 交叉表（`cross.out`）——`BOOL_OP` 形态对应 4 类 body 动作
+  （归一化 MAX / raise IndexError / raise ValueError / return），`VARLt0` 对应 3 类（+= / ValueError / return）
+  ⇒ 同一 cond 形态映射多动作、**cond 无判别力**。反例：同名 `iter_slice` 的 `start<0`→归一化、
+  `step<0`→翻转（语义不同）；异函数同参 `n` 全→`raise ValueError`（语义相同）⇒ 判别信息在参数语义角色层。
+- 四算子能覆盖 4 bug 靠的是取证者逐 bug 手工挑的上下文锚点（`iter_slice`/`_get_real_index` 方法名、
+  `step<0` 翻转、`__getitem__` 上界），非 AST 结构自动学到；换 bug 锚点失效（r203 a51da82 即归零）。
+- 推断（非运行证实）：纯 AST 结构归纳**无判别力**，与 r171「喂 oracle 仍 no_f2p、L3 决定成败在判据」同构；
+  方向① no-go（仅限纯 AST 归纳），攻之须先有参数语义角色表示层，属另一量级研究。
+  ⛔ 静态测量不证明任何表示下都不可能，换语义层属未探索空间（unknown 不得读作否定）。
+- ⛔ 量具坑两处已修：`methods()` 首版只处理 ClassDef 致 7 个模块级函数误判 UNCHANGED（补 FunctionDef 后消除）；
+  d64a7d6/43decdd focus 名未匹配如实留痕、不纳入统计。
+- 报告 `V6-r204-修复结构同质语义异质取证-AST模板归纳无判别力-20261209.md` §0–§7；X33 登记，X1–X33 全 `[OK]`。
+- ⛔ 不碰默认输出/接 repair 链（须拍板）；15 bug 手工筛选非系统抽样、cond 分类是结构近似不外推严格分布；
+  生产端到端真修复仍 0，全量与 CI 只证明零产品改动无回归。
+
+═══ 六、全量与 CI 收口 ═══
+
+（待回填）
