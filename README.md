@@ -13395,4 +13395,6 @@ diffs 空）；原参数 `python3 -m aether.check --json` 后台 **35m00s**、EX
 
 ═══ 四、全量与 CI 收口 ═══
 
-- （回填行待 append）
+- 报告 `V6-r210-n_unjson恒0量具取证-双返回路径字段名不一致假0-真值非零42pct-改探针须拍板-20261210.md` §0–§4；X39 逐字命中 verdict 行 L6、X1–X39 全 OK(39 条)。
+- 全量前 `verify ok=true`；原参数后台 **27m26s EXIT=0 首跑即绿** `139 scripts / 141 runs pass=141 fail=0 skip=0 timeout=0 error=0 ok=true`（`/tmp/v6_r210_full.json`、stderr 0，权威判据顶层 counts+ok）。全量只证明零产品改动无回归、不推翻 §2/§3 根因与须拍板结论。
+- CI run `48555081488`（HEAD `8f61091`）三档全 `completed success`（jobs API 单次直取）：3.11 `149182039504` / 3.12 `149182039988` / 3.13 `149182040083`，顶层 `completed/success` 约 17m16s（低频轮询 17 attempts 捕获，未触发限流）。
