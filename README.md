@@ -13464,4 +13464,6 @@ diffs 空）；原参数 `python3 -m aether.check --json` 后台 **35m00s**、EX
 ═══ 四、全量与 CI 收口 ═══
 
 - 报告 `V6-r212-9f4f31f来源未定位只读取证-当前代码零复现历史归因被证伪-成因不可考不编原因-20261210.md` §0–§4；X41 逐字命中 verdict 行 L6。
-- 全量前 `realrepo_baseline.py verify --json` 与全量、CI 回填待补。
+- 全量前 `realrepo_baseline.py verify --json` ok=true。原参数 `python3 -m aether.check --json` 后台 **25m17s EXIT=0 首跑即绿**：`139 scripts / 141 runs`、`counts=pass 141 / fail 0 / skip 0 / timeout 0 / error 0`、`ok=true`（`/tmp/v6_r212_full.json`、stderr 0 字节；⛔ 权威判据顶层 counts+ok）。README §226 提交 `e056adf` 推 origin/main。
+- CI run `48574229815`（HEAD `e056adf`）顶层 `completed success`（jobs API 单次直取、未轮询未限流）：3.11 `149250262651` / 3.12 `149250262264` / 3.13 `149250261798`，三档全 `completed success`。
+- ⛔ 全量与 CI 只证明零产品改动无回归、不推翻 §226 的「历史成因不可考/旧归因证伪」裁决；订正基线注释仍须拍板。
