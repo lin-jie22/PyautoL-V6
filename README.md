@@ -13398,3 +13398,37 @@ diffs 空）；原参数 `python3 -m aether.check --json` 后台 **35m00s**、EX
 - 报告 `V6-r210-n_unjson恒0量具取证-双返回路径字段名不一致假0-真值非零42pct-改探针须拍板-20261210.md` §0–§4；X39 逐字命中 verdict 行 L6、X1–X39 全 OK(39 条)。
 - 全量前 `verify ok=true`；原参数后台 **27m26s EXIT=0 首跑即绿** `139 scripts / 141 runs pass=141 fail=0 skip=0 timeout=0 error=0 ok=true`（`/tmp/v6_r210_full.json`、stderr 0，权威判据顶层 counts+ok）。全量只证明零产品改动无回归、不推翻 §2/§3 根因与须拍板结论。
 - CI run `48555081488`（HEAD `8f61091`）三档全 `completed success`（jobs API 单次直取）：3.11 `149182039504` / 3.12 `149182039988` / 3.13 `149182040083`，顶层 `completed/success` 约 17m16s（低频轮询 17 attempts 捕获，未触发限流）。
+
+
+### 225. r211 `changed_lines` 第三处实现只读取证：产品两处同源、测试 helper autojunk 分歧但零判据影响，开口可关（2026-12-10）
+
+承接 §4 残留开口「`changed_lines` 两处写入」；r175 只核过产品两处逐字等价、从未核第三处独立实现。用户「继续」授权只读取证。零产品改动、不调 LLM、不碰判据。verdict=CHANGED_LINES_THIRD_IMPL_DIVERGENT_BUT_ZERO_VERDICT_IMPACT。
+
+═══ 一、判据设计（先钉尺子）═══
+
+- 规则 25「一个异常两种含义」：`getsource` 字面不等 ≠ 算法不等，去 docstring 后比函数体。规则 203「假相等两边同错不算相等」：判语义等价看改动行集合、不看返回类型字面（同 r207 口径纪律）。
+- 契约路由 `data-artifact-contract` 第 76 条：同一语义多处构造必须同源；验第三处是否同源、分歧是否进判据。同源 import 产品 `changed_lines`，不自带第二份抽取。
+- 二选一：H1 三处同源可关开口 vs H2 第三处不同源且有判据影响须拍板。反证组须自证有牙（高重复 >200 行输入证 autojunk 差异能分叉）；干净对照换显式 `autojunk=False` 看分叉是否消失（同 r208 C2b）。
+
+═══ 二、观察（决定性）═══
+
+- 三处定义：`probe_upper_bound.py:78` 与 `probe_auto_unlock.py:68` 均 `SequenceMatcher(autojunk=False).get_opcodes()`→`list[(tag,line)]`；`contract_mutate_render_test.py:109` 用 `unified_diff(n=0)`+去头→`list[str]`。
+- OBS-1：产品两处 getsource 字面 false、去 docstring 函数体 true ⇒ r175 函数体结论成立、字面 false 仅因 docstring 多一个 ⛔。
+- OBS-2：两仓库 80 真实 commit 源码对归一化后改动行集合 equal 76 / 不等 4，4 处分叉全落 >200 行文件（gt200=79）。样本 `boltons/6505c6b ioutils.py`(536 行)、`2d7f4a1 dictutils.py`(1052)、`more-itertools/4bd0bd8 more.py`(4857)、`bff7cbe more.py`(4183)。
+- OBS-3 反证有牙：构造 220 行高重复输入，产品 2 行 / 测试 4 行 divergent=true，测试多出 `+same = 1`/`-same = 1`。
+- OBS-4 分叉形态：3 处仅差空行 tag（`-`/`+`）、1 处（6505c6b）差 4 行真实内容归属（diff 对齐漂移），非整块随机不一致。
+- OBS-5 C2 干净对照决定性：5 样本（4 分叉+1 对照 93185b2）`test_vs_ctlTrue_equal` 5/5 true、`test_vs_ctlFalse_equal` 4/5 false（唯一 true 是对照）、`prod_vs_ctlFalse_equal` 5/5 true ⇒ 测试口径≡autojunk=True、产品≡autojunk=False，根因锁定 autojunk 默认值差异（unified_diff 内部默认 True vs 产品显式 False）、非分组算法本质差异。
+- OBS-6 影响面：产品两处进 verdict（upper_bound:403-409 h_set/m_set → same_core_fix/elsewhere/partial_overlap；auto_unlock:266-279 human_del/patch_del → 同款），两者同源。测试 helper 消费点仅 `contract_mutate_render_test.py:151-152`(A 组)与 `:248`(E 组)变异算子自检，输入 FIXTURE 16 行（autojunk 阈值 200，永不触发）⇒ 输入域免疫、不进任何 verdict。
+
+═══ 三、推断与 go/no-go ═══
+
+- H2 成立但零判据影响：第三处不同源、但分歧只在测试 helper 与产品口径之间、两者从不互相消费；产品判据两处同源同 autojunk=False。根因是默认值未钉死的契约问题（与 r210 字段名未钉死同家族），落测试自检侧、非产品缺陷。
+- 三处分层裁定：产品两处=同源进判据无分歧；测试 helper=不同源不进判据输入域免疫。开口从「两处写入待核」收窄为「已核讫、测试侧分歧无害」。
+- go/no-go：⛔ 统一第三处口径（`_changed_lines` 改显式 `autojunk=False` 或加契约钉死）=改测试口径须拍板不自作主张，且 16 行 FIXTURE 上无收益；不修亦无碍，关闭开口还是修 helper 由用户定。生产端到端真修复仍 0；零产品改动、不翻案 r175/r210、不外推 80 对以外样本。
+- 量具坑两处已修留痕：P1 getsource 字面误判（补去 docstring）、P2 停在「有分叉」误报产品口径不一致（补 C2 双向受控对照才锁定根因）。
+
+═══ 四、全量与 CI 收口 ═══
+
+- 报告 `V6-r211-changed_lines第三处实现只读取证-产品两处同源测试helper分歧零判据影响-开口可关-20261210.md` §0–§4；X40 逐字命中 verdict 行 L6。
+- 全量前 `realrepo_baseline.py verify --json` ok=true。原参数 `python3 -m aether.check --json` 全量回填待补。
+- CI 回填待补。
