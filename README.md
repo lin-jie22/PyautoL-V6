@@ -13467,3 +13467,35 @@ diffs 空）；原参数 `python3 -m aether.check --json` 后台 **35m00s**、EX
 - 全量前 `realrepo_baseline.py verify --json` ok=true。原参数 `python3 -m aether.check --json` 后台 **25m17s EXIT=0 首跑即绿**：`139 scripts / 141 runs`、`counts=pass 141 / fail 0 / skip 0 / timeout 0 / error 0`、`ok=true`（`/tmp/v6_r212_full.json`、stderr 0 字节；⛔ 权威判据顶层 counts+ok）。README §226 提交 `e056adf` 推 origin/main。
 - CI run `48574229815`（HEAD `e056adf`）顶层 `completed success`（jobs API 单次直取、未轮询未限流）：3.11 `149250262651` / 3.12 `149250262264` / 3.13 `149250261798`，三档全 `completed success`。
 - ⛔ 全量与 CI 只证明零产品改动无回归、不推翻 §226 的「历史成因不可考/旧归因证伪」裁决；订正基线注释仍须拍板。
+
+
+### 227. r213 投产两开口只读取证：默认链零调用、零落盘出口、机制就绪无用武之地，go/no-go 待拍板（2026-12-11）
+
+MEMORY §4「投产两开口（反复挂起须拍板）」：①默认输出候选补丁、③接 `repair` 默认链。用户「继续」授权只读取证 + go/no-go 方案。零产品改动、不调 LLM、不改判据、不改存档。verdict=PRODUCTION_GATES_READY_BUT_NO_DEFAULT_USE_NO_GO_PENDING_USER。
+
+═══ 一、判据设计（先钉尺子）═══
+
+- `closed-loop-feedback-attribution` 第74条「用武之地三读数」（开关传到吗/依赖装了吗/有原料吗，缺一不许下结论）、第51条「`gain=0` 与从没被测过同形」、以及「接线类改动查调用点不查方法定义」「生产默认是否启用要读字面量不能靠显式构造测试」。
+- 三假设：H1 两开口已具备开启条件 vs H2 机制就绪但默认不上场、开了也只送凑数解 vs H3 产品缺陷须修。判据只看运行时/源码字面调用点，不采信注释声明。
+
+═══ 二、观察（三读数，决定性）═══
+
+- 量具 `/tmp/v6_r213_production_gates_probe.py`（AST + 源码字面量 + 全仓 sink 扫描），`env PYTHONPATH=""` 脱管跑 EXIT=0，输出 `/tmp/v6_r213_probe.out`。
+- R1 默认值（源码字面量）：`--stateful-eval` default `"off"`（cli.py:3186）、`--capsules` default `"both"`（3157）、`--repair`（discover 子命令）`action="store_true"`⇒False（2967）。
+- R2 有原料吗：`cmd_evolve` pool 三次赋值——L1359 base **6 项**（5 `fix_*`+`patch:{dev_name}`）、L1376 `capsules` 过滤 DictComp、**L1379 `if _stateful:` 才前插 `synth_operators`**（唯一用判据反馈搜补丁的策略）。`synth_operators` 不在 base pool、受 off 默认门控 ⇒ 生产默认链不跑 `synthesize_patch`、无补丁产出。`agent.py:77-87` 注释逐字「默认没有调用点……机制就绪、默认不上场（与 REA 同形：有牙、没用武之地，待拍板）」。
+- R3 有出口吗：`r.patch` 全仓唯一消费点 `agent.py:521 return (r.patch, True)`——进 trajectory 记账字符串、不落盘；`aether/` patch 相关 `write_text`/`write`/`dump` 调用 **0 个**；CLI `--out` 写的是报告 JSON（verdict/n_found）非补丁本体。`discover`/`evolve` 独立子命令（3383/3387），`--repair` 只属 discover，`evolve` 默认链零调用 synth/repair。
+- R4 依赖装了吗：机制全就位（`synth_candidates/synthesize_patch`+r194–r202 四前置算子、`repair.render_patch`、`run_discover_and_repair`、`repair-synthetic` r177），依赖非空。
+
+═══ 三、推断与 go/no-go ═══
+
+- H3 排除：无产品缺陷证据，机制在 `--stateful-eval on`/`discover --repair` 下可用（历史 r171/r177/r198–r202 正面读数）。
+- H1 排除：三读数证两开口默认态「用武之地」均不成立——①默认池不产补丁且补丁无落盘出口；③默认链零调用、开关默认 off。开了不等于有端到端收益。
+- H2 成立：两开口都是「机制就绪、默认不上场、有牙没用武之地」。历史裁决（r195/r197，12-06/07）给出不开③的直接证据：池里没真修复、同分先到 `cmp@L146` 会把凑数解送进链；r203 四算子 11 未见 bug 真实覆盖 0（继续加算子=打地鼠）。本轮静态证据补上另一半：即便要开，默认链也没有调用点，得先开 `--stateful-eval on` 或另接 `discover --repair`。
+- go/no-go：⛔ 两开口均**不建议现在开启**，维持挂起、须用户拍板。理由不是机制没做，而是开启前提（默认链有原料+真修复进池+补丁有落盘出口）三项全不具备。若拍板开启须同时明确：①是否接受 `--stateful-eval on` 前置 ②补丁落盘到哪/谁消费（当前零 sink）③怎么解决同分先到送凑数解（否则接了也是假闭环）。
+- 生产端到端真修复仍 0；零产品改动、不翻案 r179/r195/r197/r203、不外推 `--stateful-eval on` 实验态。
+
+═══ 四、量具坑与全量 CI ═══
+
+- 坑1（规则24/159）：首版 AST 只取 pool 第一次 Dict 且用 `ast.Constant` 取 key，漏 `patch:{dev_name}` f-string 与 L1379 前插⇒假读 size=5/inserts=false；修法枚举全部 pool 赋值+`ast.unparse` 取 key。坑2：verdict 残留旧变量 `pool_keys`⇒NameError；改 `base_keys` 重跑 EXIT=0。两处均量具自身缺陷、已修后读数为准。
+- 报告 `V6-r213-投产两开口只读取证-...-20261211.md` §0–§4；X42 逐字命中 verdict 行。
+- 全量前 verify、全量、CI 回填待补。
