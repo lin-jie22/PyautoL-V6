@@ -13433,3 +13433,35 @@ diffs 空）；原参数 `python3 -m aether.check --json` 后台 **35m00s**、EX
 - 全量前 `realrepo_baseline.py verify --json` ok=true。原参数 `python3 -m aether.check --json` 后台 **28m30s EXIT=0 首跑即绿**：`139 scripts / 141 runs`、`counts=pass 141 / fail 0 / skip 0 / timeout 0 / error 0`、`ok=true`（`/tmp/v6_r211_full.json`、stderr 0 字节；⛔ 权威判据顶层 counts+ok）。README §225 提交 `2298698` 推 origin/main。
 - CI run `48563440492`（HEAD `2298698`）顶层 `completed success`（jobs API 单次直取、未轮询未限流）：3.11 `149211658952` / 3.12 `149211659511` / 3.13 `149211659582`，三档全 `completed success`。
 - ⛔ 全量与 CI 只证明零产品改动无回归，不推翻 §2 根因与「开口可关、统一 helper 须拍板」结论；生产端到端真修复仍 0。
+
+
+### 226. r212 `9f4f31f` 来源未定位只读取证：当前代码零复现、历史归因被证伪，成因不可考不编原因（2026-12-10）
+
+§4 残留开口「`9f4f31f` 来源未定位」，README §174/§170 与 `realrepo_baseline.py:95-97` 均标未知。用户「继续」授权只读取证。零产品改动、不调 LLM、不碰判据、不改任何存档。verdict=9F4F31F_NOT_SKIPPED_BY_CURRENT_CODE_HISTORICAL_GAP_UNREPRODUCIBLE。
+
+═══ 一、判据设计（先钉尺子）═══
+
+- 三假设：H1 当前代码会跳过（旧归因成立）vs H2 `--reach` 阶段丢行 vs H3 当前不复现、历史生成态差异成因不可考。
+- 规则「不编原因」：历史不可考时明确标未知，旁证不足以定因时否决而非立因（attrs 同为 inferred head 却 40/40，直接否掉「`.git` 重建单独致因」）。
+- 同源 import 产品 `select_commits/_git` 与 `probe_shape_ruler.analyze`，不自带第二份实现。证据优先级：40 候选复算 L223 > 单跑 stage > reach analyze > 历史注释核对 > 旁证。反证纪律：旧归因须能被证伪。
+
+═══ 二、观察（决定性）═══
+
+- OBS-1 两本账差集唯一：mi `commit_shas` 40 / `census_shas` 39，仅多 `9f4f31f`（idx36，`fix linter complaints`），`skipped_shas` 单列它、保序子序列。
+- OBS-2 H1 证伪：当前 `select_commits(40)` 40 候选逐条复算 L223 三条件 ⇒ `n_L223_continue=0`、`skipped=[]`；目标 `n_testfs=1/n_buggy=128805/n_fixed=128806` 不等、有父 `395bdfc`。
+- OBS-3 `--only 9f4f31f` 单跑（不写 out）产出 `stage=no_f2p, k=218` 完整一行（断言 577 → 可用判据 218、F2P=0）⇒ 当前代码会 append。`criteria_gate_census.json` 里该 sha `v175=no_f2p, in_census=false, census_stage=null`。
+- OBS-4 H2 排除：`shape_ruler.analyze` 正常返 `reach=X, extend=none`；`--reach`（L308-320）只写 `r["reach"]/r["extend"]`、异常也只写 `err:` 不删行。
+- OBS-5 旧归因被证伪：`realrepo_baseline.py:95-97` 与 README §174 L7739-7747 归给「`sha^:src` 读不到 / `buggy==fixed` continue」，OBS-2/3/4 三路独立推翻。README §174 尾部已自标未知、基线注释未同步=文档内部不一致。
+- OBS-6 旁证不足：boltons `recovered_from_pack` 40/40、mi `inferred` 40/39、attrs `inferred` 40/40 ⇒「`.git` 重建/head 推断」不能单独解释 mi 缺 1；FIX_WORDS 生成时代（3343551）与今天字面相同（`fix` 命中）、非词表变化。
+
+═══ 三、推断与裁决 ═══
+
+- H3 成立：当前零复现（40 候选零跳过+目标正常 stage+reach 正常），缺口只能来自 census 生成时代（10-30，`3343551`）工作区态；mi 原 `.git` 已毁、head=`inferred_from_census_first_sha`、骨架从 objects 恢复 ⇒ 生成时代快照不可复原 ⇒ **成因不可考、标未知、不编原因**。
+- 旧归因是被数据推翻的推测，不应继续作解释流传。已知事实（差集唯一=9f4f31f）+ 未知成因干净收口：非产品缺陷、不影响判据（存档 hash 已钉、契约 A6b 单列 `in_census=False`、两本账分开验），生产端到端真修复仍 0。
+- ⛔ 订正 `realrepo_baseline.py:95-97` 注释（错误归因改为「成因未定位、当前零复现」）会触及基线锚文件及 `extractor_sha256`/census 契约语义，虽只注释但属基线设施变更、**须拍板**，不自作主张。本轮不改任何存档。不外推当前 .git 态到生成时代；attrs 旁证仅否决「`.git` 重建单独致因」不建立新因果。不翻案 174/176/211。
+- 量具纪律：未把「buggy/fixed 非空」单条当结论（先复验三路）；未把「mi head 推断」写成致因（attrs 反例否决）；`--only` 单跑不指定 `--out` 保持只读。
+
+═══ 四、全量与 CI 收口 ═══
+
+- 报告 `V6-r212-9f4f31f来源未定位只读取证-当前代码零复现历史归因被证伪-成因不可考不编原因-20261210.md` §0–§4；X41 逐字命中 verdict 行 L6。
+- 全量前 `realrepo_baseline.py verify --json` 与全量、CI 回填待补。
