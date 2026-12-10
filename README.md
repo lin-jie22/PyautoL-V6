@@ -13430,5 +13430,6 @@ diffs 空）；原参数 `python3 -m aether.check --json` 后台 **35m00s**、EX
 ═══ 四、全量与 CI 收口 ═══
 
 - 报告 `V6-r211-changed_lines第三处实现只读取证-产品两处同源测试helper分歧零判据影响-开口可关-20261210.md` §0–§4；X40 逐字命中 verdict 行 L6。
-- 全量前 `realrepo_baseline.py verify --json` ok=true。原参数 `python3 -m aether.check --json` 全量回填待补。
-- CI 回填待补。
+- 全量前 `realrepo_baseline.py verify --json` ok=true。原参数 `python3 -m aether.check --json` 后台 **28m30s EXIT=0 首跑即绿**：`139 scripts / 141 runs`、`counts=pass 141 / fail 0 / skip 0 / timeout 0 / error 0`、`ok=true`（`/tmp/v6_r211_full.json`、stderr 0 字节；⛔ 权威判据顶层 counts+ok）。README §225 提交 `2298698` 推 origin/main。
+- CI run `48563440492`（HEAD `2298698`）顶层 `completed success`（jobs API 单次直取、未轮询未限流）：3.11 `149211658952` / 3.12 `149211659511` / 3.13 `149211659582`，三档全 `completed success`。
+- ⛔ 全量与 CI 只证明零产品改动无回归，不推翻 §2 根因与「开口可关、统一 helper 须拍板」结论；生产端到端真修复仍 0。
