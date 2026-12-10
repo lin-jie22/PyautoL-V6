@@ -13366,3 +13366,33 @@ diffs 空）；原参数 `python3 -m aether.check --json` 后台 **35m00s**、EX
 - 全量前 `realrepo_baseline.py verify --json` ok=true。原参数 `python3 -m aether.check --json` 后台 **25m19s EXIT=0 首跑即绿**：`139 scripts / 141 runs`、`counts=pass 141 / fail 0 / skip 0 / timeout 0 / error 0`、`ok=true`（`/tmp/v6_r209_full.json`、stderr 0 字节；⛔ 权威判据顶层 counts+ok）。README §223 提交 `41e7dc4` 推 origin/main。
 - CI run `48468483392`（HEAD `41e7dc4`）jobs API + 顶层取证三档 check **全 `completed success`**：3.11 `148886461332` / 3.13 `148886461613` / 3.12 `148886461654`，顶层 `completed/success` 总时长约 19m50s（低频 60s 轮询未限流；等待窗口 20 次耗尽后 jobs API 单次查询直接取到三档结论）。
 - ⛔ 全量与 CI 只证明零产品改动未引入回归，不推翻 §2 观察与 §3 推断（第③条验讫、r179 三维坐实）；回填后不再改 README 避免循环。
+
+---
+
+### 224. r210 `n_unjson` 恒 0 量具取证：双返回路径字段名不一致的假 0，真值非零 42.5%，改探针须拍板（2026-12-10）
+
+转向 §4 残留开口 `n_unjson` 恒 0，用户「继续」授权只读取证。零产品改动、不调 LLM、不碰判据。verdict=N_UNJSON_ZERO_IS_TOOL_FALSE_ZERO_DUAL_RETURN_FIELD_MISMATCH。
+
+═══ 一、判据设计（先钉尺子）═══
+
+- 高频规则 24「恒 0 先怀疑量具」。二选一：H1 真 0（改键无收益可关开口）vs H2 量具假 0（改键有收益须拍板）。
+- 同源：直接 import 产品 auto_extract/select_commits，不自带第二份抽取。消费面优先：判「有没有人用」看读取点不看写入（契约④）。反证组必须自证能转红：167 EXPECT_ALIASES 同款 stat_of（规范名优先、回退可计数）须能从恒 0 恢复非零真值。
+- 量具坑两处已修并留痕：① 采样重命名正确键致读空；② dict.get 的 default 因两键都在永不触发。改「规范名>0 才用，否则回退」后转绿。
+
+═══ 二、观察（决定性）═══
+
+- OBS-1 成因：auto_extract 双返回路径字段名不一致——早退路径(L119/L127)返回内部 stx 含 `n_gold_unjsonable`；正常路径(L182-188)返回别名 dict 只有 `n_unserializable`(L184 已搬真值)。40 commit 真跑：早退 3 个全含该键=True、正常 37 个全不含=True，键集合完全可分辨。
+- OBS-2 H1 被证伪：正确键 n_unserializable 17/40 非零(42.5%，值 [1×5,2×3,3×7,6,19])；line297 错键读法仅 2/40 非零(=1)且全落早退路径=偶然命中。⇒ 恒 0 是取错键的假 0(H2)。
+- OBS-3 反证转绿：正常路径 37 个经别名回退 recovered 17 个非零(对照原读法 0/37)⇒恒 0 纯因键名不对、非无值。
+- OBS-4 影响面零：全仓 n_unjson 命中 2 处、读取点 0 处(只写不读)，无判据/契约消费⇒不影响既有结论(实证 README 8000)。真值在另一链 criteria_gate_census.json 的 n_unserializable 112 处/62 非零被正确记录(167 别名表+A18 契约已钉成因)。
+
+═══ 三、推断与 go/no-go ═══
+
+- 根因=字段名契约不一致(双路径两名)+读取端写死规范名+.get 静默吞缺失，与 166/167 同族。H2 成立：量具假 0 非产品缺陷，不进判据/不改结论，端到端真修复仍 0。
+- 三个 census 存档 n_unjson 读数不可信(恒 0)但无消费方；真值可从 criteria_gate_census.json 读取。
+- go/no-go：本轮只读取证结论有牙、可裁定。⛔ 修产品探针(L297/L182 统一字段名)+加契约测试=改产品口径须拍板，不自作主张。最小改法(待拍板)：L297 直读 n_unserializable 或统一双路径同名 + 契约钉「双路径读法一致」。不修亦无碍(消费面为零)，关闭开口还是修键由用户定。
+- 不翻案 166/167/184(其记载本轮实证成立)。报告 `V6-r210-n_unjson恒0量具取证-双返回路径字段名不一致假0-真值非零42pct-改探针须拍板-20261210.md` §0–§4；X39 登记。
+
+═══ 四、全量与 CI 收口 ═══
+
+- （回填行待 append）
