@@ -13334,3 +13334,33 @@ diffs 空）；原参数 `python3 -m aether.check --json` 后台 **35m00s**、EX
 - 全量前 `realrepo_baseline.py verify --json` ok=true。原参数 `python3 -m aether.check --json` 后台 **29m36s EXIT=0 首跑即绿**：`139 scripts / 141 runs`，`counts=pass 141 / fail 0 / skip 0 / timeout 0 / error 0`，`ok=true`（`/tmp/v6_r208_full.json`、stderr 0 字节；⛔ 权威判据顶层 counts+ok）。README §222 提交 `71befad` 推 origin/main。
 - CI run `48365666247`（HEAD `71befad`）页面 + jobs API + 逐 job 取证三档 check **全 succeeded**：3.11 `148523823714` 12m18s / 3.12 `148523824426` 20m03s / 3.13 `148523824286` 21m53s，顶层 `Success`（3 条 Node 20 deprecated 警告非失败；本次 CI 明显偏慢 3.13 耗 21m53s，低频 60s 轮询未触发限流，第二个等待窗口捕获 completed）。
 - ⛔ 全量与 CI 只证明零产品改动未引入回归，不推翻 §2 观察与 §3 推断（语义角色表示能力上界坐实、维持 r179 no-go）；回填后不再改 README 避免循环。
+
+---
+
+### 223. r209 语义标签消费链只读取证：下游零消费点、注入不改候选，第③条验讫（2026-12-10）
+
+承接 r206 挂起的第③条（语义标签能否被下游消费），用户「继续」授权攻之。只读取证、零产品改动、不调 LLM、不越 r179。verdict=semantic_blind_consumption_chain_confirmed_third_boundary_closed_r179_fully_substantiated。
+
+═══ 一、判据设计（先钉尺子）═══
+
+- ⚠️ 判「语义信息能否改变候选/裁定」，不判「代码里有没有字段」（字段存在=曝光，跑出改变=消费，eval-standard-anchoring 契约④）。
+- G1 消费点普查(静态)：63 个 aether/*.py grep 语义标签关键字 + 逐字列消费链入参。G2 语义盲反证(真跑)：同一 broken_src 注入 globals 语义字典/环境变量/random seed/重复调用，synth_candidates 候选集须逐字不变。G3 接入接缝清单(只读列举)。G4 正对照：改 focus 候选集必须变(反证 G2 判据非死代码，契约⑥)。契约⑤：G1 静态不声称运行、G2/G4 真跑。
+
+═══ 二、观察（决定性）═══
+
+- OBS-1 G1：63 个 aether/*.py 里 8 个语义标签关键字全部 0 命中；消费链入参 = 源码 AST + 判据文本 + 数值预算 + 装载 dict，无语义标签位(synth_candidates:295 / synthesize_patch:941 / score_source:190 / locate_focus:1004)。
+- OBS-2 G2(真跑)：基准 609cabe^ IndexedSet 203 候选；注入 globals 字典/环境变量/random.seed(999)/重复调用四场景候选集全部逐字不变=True。
+- OBS-3 G4 正对照：focus=IndexedSet→203 候选，focus=complement→3 候选，候选集改变=True ⇒ G4 变而 G2 不变 = 判据有牙、非恒真死判据。
+- OBS-4 G3 接入接缝 4 处：① synth_candidates 签名(:295)+按角色选算子分支；② synthesize_patch 签名(:941)+透传(:1009)；③ agent.py:508-509 调用点；④ score_source(:190) 若也用则判据随供给漂移=撞 r179 红线。
+
+═══ 三、推断与收口结论 ═══
+
+- INF-1 第③条已验负向：语义标签下游零消费点——不是「有插入点没用」，而是入参空间根本无此维度、注入也不改候选。r206 第③条从「未验」升级为「实证零消费且语义盲」。
+- INF-2 r206 三条边界全验讫：①全样本(r208 负向/能力上界)、②供给(r207 负向/换模型 1/3 崩)、③消费(本轮负向/零消费点)。语义路径完整裁决=判别力不稳(提示维+模型维双不稳)+表示触顶+下游无消费位；r171「判别力≠端到端修复」端点印证。
+- INF-3 r179 三条维度全坐实：提示维(r208)/模型维(r207)/消费维(本轮)独立取证同指「接进判据则裁定随供给漂移」=r179 默认 off 不进 evolve 要防的。维持 r179 现状 no-go，依据从防御性保守升级为三维实证支撑。
+- go/no-go：r206/r207/r208 继续成立非翻案；语义路径证据链闭合、无需再在语义角色层做只读取证(继续挖=打地鼠)。生产端到端真修复仍 0。第③条落地须改 4 处接缝+拍板放开 r179，本轮只列举不实施。定性：r206「14b 按某问法能拆一组撞车」→r207「换模型崩」→r208「换问法崩且丢原来懂的」→r209「标签再完美下游也无消费位」=既不稳又无处可用的信号不构成修 bug 路径。
+- 报告 `V6-r209-语义标签消费链只读取证-下游零消费点注入不改候选-第3条验讫r179三条全坐实-20261210.md` §0–§5；X38 登记。
+
+═══ 四、全量与 CI 收口 ═══
+
+- （回填行待 append）
