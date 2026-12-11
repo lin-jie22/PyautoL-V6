@@ -13502,3 +13502,38 @@ MEMORY §4「投产两开口（反复挂起须拍板）」：①默认输出候�
 - **原参数重跑 `python3 -m aether.check --json` 28m15s EXIT=0 首跑即绿**：`/tmp/v6_r213_full_rerun.json` `139 scripts / 141 runs`、`counts=pass 141 / fail 0 / skip 0 / timeout 0 / error 0`、`ok=true`、stderr 0 字节（⛔ 权威判据顶层 counts+ok，非逐条 runs[].ok）。README §227 提交 `d8d0b08` 推 origin/main。
 - CI run `48595392587`（HEAD `d8d0b08`）顶层 `completed success`（jobs API 单次直取、三档全绿、未轮询未限流）：3.11 `149326481236` / 3.12 `149326481941` / 3.13 `149326481944`。CI 为干净 clone 不受本机骨架叠加影响。
 - ⛔ 全量/CI 只证明零产品改动无回归、不推翻 §2 go/no-go 裁决；首跑红已归因环境假失败并排除，未改任何判据/产品。
+
+
+### 228. r214 CI 的 C 组 SKIP 开口只读取证：§176 归因已过时、真实成因是骨架物证不可在 CI 复现、设计性未覆盖非缺陷，去掉须拍板（2026-12-11）
+
+MEMORY §4 残留「CI C 组 SKIP（§184 已归因 §176 截断）」；§176 README L122 原文归因「需 workflow scope 的 PAT」。用户「继续」授权只读取证。零产品改动、不调 LLM、不改判据/workflow、不改任何存档。verdict=CI_C_GROUP_SKIP_CLAIM_STALE_ROOT_CAUSE_IS_UNREPRODUCIBLE_SKELETON_EVIDENCE_DESIGNED_UNCOVERED_NOT_DEFECT_REMOVAL_NEEDS_APPROVAL。
+
+═══ 一、判据设计（先钉尺子）═══
+
+- `eval-standard-anchoring` 契约⑤「区分观察/推断/未知」「静态不得声称看到了运行」「缺失不得被读作否定」；配套「先钉时间归属再动手，文档现状常已过期」；契约③「判定从严、归位从宽」。规则 133「零命中先证查询能命中」。
+- 三假设：H1 §176 归因仍成立（需补 workflow scope PAT）vs H2 归因过时、真实成因是易失骨架物证在 CI 干净 clone 不可复现、属设计性未覆盖 vs H3 产品/判据缺陷须修。
+- 判据只看源码字面 + 可公开读的 CI 元数据 + 本地只读；不采信注释声明、不把「annotations 无 SKIP 明细」读成「没 SKIP」。
+
+═══ 二、观察（决定性）═══
+
+- OBS-1 时间归属：§176（2026-11-06）L122 写「需 PAT」，但 bootstrap 步骤 `ed467ea`（r174，2026-11-29）晚三周才加入⇒旧归因针对 bootstrap 前旧 CI，不可套用当前。
+- OBS-2 bootstrap 不依赖 token：`verify.yml` L56-75 逐字「不依赖任何 token、也不取远端最新」，三 repo `bootstrap --repo` + fail-closed 检查 `.git` 就绪（否则 `::error::` 退出 1）。
+- OBS-3 C 组 SKIP 两类：①依赖三 repo 基线（`focus_census:253`/`extract_downstream:364`/`upper_bound:163`/`import_failure_attribution`/`form_shape_attribution:258`/`ctx_downstream:257`）——bootstrap 已覆盖、CI 真跑（r213 全量 141/0 佐证）；②依赖易失骨架物证——`baseline_incident_test:322-330` `find_broken_skeletons()` 空则 `skip("C3/C4 ...","系统临时目录已清理 3 份 broken 骨架（本轮存档是快照）")`，注释逐字「易失，缺失单列 SKIP ≠ 通过」。
+- OBS-4 决定性静态：`realrepo_baseline.py:442-446` 只在 `dest.exists()` 时 `shutil.move(dest, backup)` 造 `_broken_` 骨架。CI 干净 clone 首次 bootstrap 时 `/tmp/realrepo/*` 不存在⇒不造骨架⇒`find_broken_skeletons()`（glob `realrepo_bootstrap_*/*_broken_*`，`probe_baseline_incident.py:109-112`）空⇒C3/C4 必 SKIP。
+- OBS-5 本机双向印证：r213 首跑 140/1 红即 C3「骨架恰好 3 份」实测 6 份（r174 原始 3 + 本机 bootstrap `mv` 新增 3）；归档新骨架后剩 3 份、单跑转绿。同一 `dest.exists()→mv` 机制：本机有旧目录⇒多造（红），CI 无旧目录⇒不造（SKIP），两向同一根因。
+- OBS-6 CI 元数据读不到 SKIP 但不等于没 SKIP：run `48595392587`（HEAD `d8d0b08`）顶层+jobs 三档全 `completed success`；check_run `149326481236` annotations 仅 1 条 Node 20 弃用警告、无 SKIP 行——annotation 步骤 `if: failure()`（workflow L110-129）成功 run 不打印明细。⇒「CI 全绿」「annotations 无 SKIP」都不能证明 C 组真跑，正是契约⑤实例。
+
+═══ 三、推断与裁决 ═══
+
+- H3 排除：无产品/判据缺陷；C 组 SKIP 是显式「未覆盖≠通过」记账、非静默假绿；骨架是本机历史事故不可再生证据、刻意不在 CI 伪造。
+- H1 排除：§176「需 PAT」针对 bootstrap 前旧 CI（OBS-1/2），当前 bootstrap 不解 token。
+- H2 成立：真实成因=骨架物证不可在 CI 干净 clone 复现（OBS-4/5），属设计性未覆盖、非缺陷非假绿。开口收窄为「§176 归因已过时；当前仅骨架依赖型 C 组在 CI 设计性 SKIP、已如实记账」。
+- ⛔ go/no-go：不建议改 workflow 消除这类 SKIP——CI 伪造骨架=造假物证、违契约⑤；要「C3/C4 在 CI 真跑」须先在 CI 确定性重建破坏态骨架，属改 CI 判据设施、须拍板。若拍板须明确：造骨架时机、如何不污染本机判据、CI 物证与本机物证是否分账。
+- ⛔ 订正 §176/README 归因（「需 PAT」→「骨架物证不可在 CI 复现」）涉及判据历史口径、须拍板，本轮不改任何存档/README 既有章节。零产品改动、不翻案 174/176/184/213、不外推未扫的其他契约 C 组、生产端到端真修复仍 0。
+- 量具纪律：未把「annotations 无 SKIP」误读为「C 组真跑」；未套用 §176 旧归因（先钉时间归属）；未并发探针、未碰 V6 仓库任何文件（纯只读）。
+
+═══ 四、全量与 CI 收口 ═══
+
+- 报告 `V6-r214-CI的C组SKIP开口只读取证-...-20261211.md` §0–§2；X43 逐字命中 verdict 行 L10。
+- 本轮零产品改动，全量/CI 读数回填待补（复用 r213 同 HEAD 链：原参数重跑 141/0 ok=true、CI 48595392587 三档全绿；归档后按惯例再跑一轮确认无回归）。
+- ⛔ 全量与 CI 只证明零产品改动无回归、不推翻 §2 裁决。
