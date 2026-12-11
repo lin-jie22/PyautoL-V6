@@ -13535,5 +13535,6 @@ MEMORY §4 残留「CI C 组 SKIP（§184 已归因 §176 截断）」；§176 R
 ═══ 四、全量与 CI 收口 ═══
 
 - 报告 `V6-r214-CI的C组SKIP开口只读取证-...-20261211.md` §0–§2；X43 逐字命中 verdict 行 L10。
-- 本轮零产品改动，全量/CI 读数回填待补（复用 r213 同 HEAD 链：原参数重跑 141/0 ok=true、CI 48595392587 三档全绿；归档后按惯例再跑一轮确认无回归）。
+- 全量前 `realrepo_baseline.py verify --json` ok=true、骨架 3 份（C3 期望值，环境健康）；全量原参数 `141 pass / 0 fail / ok=true`（139 scripts/141 runs，1612s≈26m52s，stderr 0、零 non-pass，权威顶层 counts+ok）。CI run `48754904026`（HEAD `0fd6bad`）`completed success`，3.11 `149879729874` / 3.12 `149879729346` / 3.13 `149879729947` 三档全绿。全量首跑无红（本机骨架已归档至 3 份原始物证，未重演 r213 的 6 份叠加）。
+- ⛔ 全量与 CI 只证明零产品改动无回归、不推翻 §2 裁决：CI 全绿≠C 组真跑（骨架依赖型 C3/C4 在 CI 设计性 SKIP、annotation `if: failure()` 无 SKIP 明细，见 OBS-6）。
 - ⛔ 全量与 CI 只证明零产品改动无回归、不推翻 §2 裁决。
