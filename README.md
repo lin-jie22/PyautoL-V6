@@ -13498,4 +13498,7 @@ MEMORY §4「投产两开口（反复挂起须拍板）」：①默认输出候�
 
 - 坑1（规则24/159）：首版 AST 只取 pool 第一次 Dict 且用 `ast.Constant` 取 key，漏 `patch:{dev_name}` f-string 与 L1379 前插⇒假读 size=5/inserts=false；修法枚举全部 pool 赋值+`ast.unparse` 取 key。坑2：verdict 残留旧变量 `pool_keys`⇒NameError；改 `base_keys` 重跑 EXIT=0。两处均量具自身缺陷、已修后读数为准。
 - 报告 `V6-r213-投产两开口只读取证-...-20261211.md` §0–§4；X42 逐字命中 verdict 行。
-- 全量前 verify、全量、CI 回填待补。
+- 全量前 `realrepo_baseline.py verify --json` ok=true（三 repo head `4e5faa3`/`67fcf64`/`97f8d17`、diffs 空；重建详见下）。**首跑 140/1 红=环境性假失败**：`/tmp/v6_r213_full.json` `counts pass 140 / fail 1 / ok=false`（1495s），唯一失败 `contract_baseline_incident_test.py` C3/C4——C3「破坏态骨架恰好 3 份」实测 6 份、C4 逐份报 6 个 HEAD 缺失。规则 119 抓调用栈定位 `probe_baseline_incident.py:109 find_broken_skeletons()` 扫 `realrepo_bootstrap_*/*_broken_*`，6 份=r174 原始 3 份(11-10)+本轮 bootstrap 重建新增 3 份(12-11)叠加；零产品改动轮、非产品回归、纯环境修复副作用。修复：按 r114 先例把本轮新增 3 目录移到 `r213_bootstrap_20261211_archive/`（改父目录名使不匹配 glob，可逆不删），剩余 3 份原始物证；单跑 `--only contract_baseline_incident_test` 复验 `1 pass/0 fail ok=true`（规则 93）。
+- **原参数重跑 `python3 -m aether.check --json` 28m15s EXIT=0 首跑即绿**：`/tmp/v6_r213_full_rerun.json` `139 scripts / 141 runs`、`counts=pass 141 / fail 0 / skip 0 / timeout 0 / error 0`、`ok=true`、stderr 0 字节（⛔ 权威判据顶层 counts+ok，非逐条 runs[].ok）。README §227 提交 `d8d0b08` 推 origin/main。
+- CI run `48595392587`（HEAD `d8d0b08`）顶层 `completed success`（jobs API 单次直取、三档全绿、未轮询未限流）：3.11 `149326481236` / 3.12 `149326481941` / 3.13 `149326481944`。CI 为干净 clone 不受本机骨架叠加影响。
+- ⛔ 全量/CI 只证明零产品改动无回归、不推翻 §2 go/no-go 裁决；首跑红已归因环境假失败并排除，未改任何判据/产品。
