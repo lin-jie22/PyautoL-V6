@@ -13572,3 +13572,38 @@ MEMORY §4 残留最后两项，最终收口报告 `:114` 原文并列登记。�
 - 全量前 `realrepo_baseline.py verify --json` ok=true、三 repo 全绿、骨架 3 份（11-10 原始物证，C3 期望值）；全量原参数 `141 pass / 0 fail / ok=true`（139 scripts/141 runs，1848s≈30m48s，stderr 0、零 non-pass，权威顶层 counts+ok）。CI run `48793522018`（HEAD `1156070`）`completed success`，3.11 `150012525292` / 3.12 `150012525397` / 3.13 `150012524989` 三档全绿。全量首跑无红（本机骨架仍是 3 原始物证，未重演 r213 的 6 份叠加）。
 - ⛔ 全量与 CI 只证明零产品改动无回归、不推翻 §2 裁决：本轮纯只读取证，未改任何判据/存档（三道防线为既有设施，非本轮新增）。
 - ⛔ 全量与 CI 只证明零产品改动无回归、不推翻 §2 裁决。
+
+
+### 230. r216 用户拍板改 193/r117 判据口径：`==5` 规模钉死改「锚集合包含 + 下限」，外部锚=存档成员清单，caliber 联动，真函数级反证 8/8（2026-12-11）
+
+用户拍板「投产两开口先挂起，继续把 193/r117 改判据口径」；经确认选「包含式对拍 + 规模转诊断」。连续六轮只读取证后**首次真正改判据**。零产品改动、不改 agent.py/synthesize_patch/§183、不报收益、不翻案 r179/r193/r215。verdict=CALIBER_SCALE_PINNED_TO_5_CHANGED_TO_ANCHOR_CONTAINMENT_PLUS_FLOOR_STABLE_WITH_TEETH_REAL_FALSIFICATION_8OF8。
+
+═══ 一、判据设计（先钉尺子）═══
+
+- `eval-standard-anchoring` 契约①「尺子不能随被测者下移」+「标准不可被被测者改写」、契约⑥「反证证明断言非死代码」+「判据必须与被测对象同源」、配套「改判据=最贵操作，能不改就不改」。
+- 三假设：H1 规模全等 `==5` 是活缺陷（误伤合法新增）须改 vs H2 现状已稳、改无收益 vs H3 改口径会丢牙齿（放宽=假绿）。
+- 判据：改动只针对「规模量表述」，被测对象（抽取器牙齿）一处不放宽；改后必须真函数级反证有牙且无误伤，否则回退。
+
+═══ 二、观察（决定性）═══
+
+- OBS-1 进程内 monkeypatch 实测：新增一个合法调用点 ⇒ `live n_call_sites=6` vs `archive=5` ⇒ `F3 equality False`（误伤点）；同场景 `archive keys ⊆ live keys True`、`n_live>=n_archive True`（包含式绿）。症结=规模全等判定，非牙齿断言。
+- OBS-2 `==5` 钉死点：default_effect A9(`:92`)/F3(`:289`)、signature_impostor A18/A19/A20(`:113-115`)/F6(`:392`)。
+- OBS-3 外部锚：存档 `default_effect_census.json` 的 `resolve_policy_calls` 与 `signature_impostor_census.jsonl` 的 `rp_call_sites` 各记 5 文件成员清单=事实读数（非结论字段），且两存档在 `psi.CALIBER_FILES` 被逐键 sha256 钉死⇒篡改锚被 caliber 拦截。
+- OBS-4 规模已是诊断：F3 `DIAGNOSTIC_contract_surface` 已把 `n_files` 等降为只记录不判定（r137），实测 `(139,137)` 差异不判定；本轮补齐分子/分母最后两处 `==5` 到同一口径。
+- OBS-5 牙齿清单（保留不放宽）：`n_attribute_form_sites==4`、A10-A12 逐文件逐形态、`denominator_stable_by_explicit_exclusion`、F3 抽取器 teeth + 事故版恒返 STRICT。
+
+═══ 三、改动与裁决 ═══
+
+- 五处判定改动：default_effect A9 `>=5 + len(archive)==n_call_sites`（+牙齿保留）、`live_recompute` 增 `call_site_files`、F3 `anchor⊆live + >=`；signature_impostor A18/A19/A20 + F6 包含式。
+- 联动第 6 处：改 default_effect 契约文件⇒`psi.CALIBER_FILES:116` 钉的 hash 变⇒存档 caliber `529a101d→66aaccec`（登记新口径磁盘 hash，非放宽判定；旧值备份 `/tmp/r216_signature_impostor_census.bak`）。自身契约不入 caliber，无自指红。
+- 规模：3 文件、31 增 8 删、`git diff --check` rc=0、未碰 agent.py/synthesize_patch。
+- 裁决：H1 成立并已改、H2 部分（现状稳但口径确有可改写口子）、H3 排除（反证证牙齿未丢）。包含式对拍=「被测面成员集合的单调扩张不触发判据，但已知成员被删触发」——符合契约①且保留牙齿。
+
+═══ 四、反证与全量对拍 ═══
+
+- 轻量 `/tmp/r216_falsify.py` 9/9 PASS、`FALSIFICATION_OK=True`。
+- **真函数级 `/tmp/r216_falsify_real.py`（决定性）**：monkeypatch `pde.resolve_policy_calls_all` 后调契约真判定函数 `cdt.live_recompute()`/`csi.conditions(D)`，8/8 PASS、`REAL_FALSIFICATION_OK=True`：baseline 绿、合法+1 绿（无误伤）、删已知红（牙齿，`A18=False A20=False`）、删+增红（防绕过）。⇒ 改后判据有牙且无误伤，非恒真假绿。
+- 全量对拍（skill 要求动判据须全量题面对拍）：`git worktree add /tmp/v6_r216_baseline HEAD` 取改前独立树 `be49a76`，两树各跑原参数全量：改前 `YW6SXy` / 改后 `gejKA4`；判据=逐 run `status/rc` 零差异、判定层 FAIL 零新增、两份 ok=true fail=0。
+- ⚠️ 第一次全量红（如实留痕）：改前基线 worktree `be49a76` 141/0 绿，改后首跑 `139/2 fail`（`contract_policy_binding_test.py` D37 / `contract_selftest_evidence_test.py` F1）——改前绿改后红=真实连锁非环境假失败（规则 119）。根因：改 default_effect 契约后磁盘 hash=`66aaccec…`，该文件被 11 份存档钉 caliber，其中 3 份钉 `529a101d…` 历史值未登记进 `TEST_DRIFT_LEGACY`（只登记了 `83e15d7…`）⇒ 归一失效。修复=正规通道非放宽：`registry_identity.py` 的 `TEST_DRIFT_LEGACY` 值扩为 frozenset（同构 `ENV_LEGAL_HASHES`）、登记第二合法历史 hash `529a101d…`、`normalize_pair` 判断改 `in`；判定强度不变（未登记第三值仍红，归一反证 5/5 `NORMALIZATION_TEETH_OK`）；该文件未被任何存档钉死、改它零签名漂移。
+- **最终全量绿**：改前基线 worktree `be49a76` `141 pass/0 fail ok=true`；改后最终（含连带归一修复）`141 pass/0 fail ok=true exit=0`（1476s≈24m36s，stderr 0，零 non-pass）。逐 run 对拍 140 脚本 `status/rc` **零差异**、判定层零新增 FAIL ⇒ 改判据口径无回归。CI 归档后取证待补。
+- ⛔ 全量与 CI 只证明改口径无回归、不推翻 §1–§4 裁决。

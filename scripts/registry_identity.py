@@ -62,24 +62,36 @@ ENV_CANONICAL = "eac8afd54b90dd8147308697f0f555452f1ceb0d2dbf5eec4e0eb7cfe4a0fa1
 # 判据互钉：policy_binding 的 CALIBER_FILES 把下列契约文件当被测对象。
 # r137 改这些契约以合法漂移归一，故其 hash 变化被 policy_binding 存档钉死。
 # 归一条件严格：存档值必须精确等于登记的旧 hash（证明存档未被篡改）。
+#: r216 口径变更：值从单 hash 扩为 frozenset（合法历史版本白名单），与
+#: ENV_LEGAL_HASHES 同构。判定不变——任一方命中登记的旧 hash 才归一，
+#: 真篡改（改成未登记的第三值）仍逐字转红。多值只为容纳同一文件的不同
+#: 存档钉住不同历史版本（default_effect 契约被 11 份存档钉了 3 个版本）。
 TEST_DRIFT_LEGACY = {
-    "tests/contract_default_effect_test.py":
+    "tests/contract_default_effect_test.py": frozenset({
         "83e15d7478bd9e4bbc085fa91974c8df6cf9e6f62dc1f28b09f2a5513d56e8c3",
-    "tests/contract_zero_discrimination_test.py":
+        # r216：policy_binding/selftest_evidence/truerun_count 三份存档钉的历史值。
+        "529a101d85a5fd051e10702bd064fe3fdc51f466618115fd53a467db5b89ad91",
+    }),
+    "tests/contract_zero_discrimination_test.py": frozenset({
         "f536bb50d1a281eff223129a9a585b5299ddf4b24550ad4bd79cd1d214afc993",
-    "tests/contract_selftest_evidence_test.py":
+    }),
+    "tests/contract_selftest_evidence_test.py": frozenset({
         "899c957d9f36b1d8acc067a756e2cb47a243f4dd043a79cea1c8a383ab1ac3b2",
-    "tests/contract_inliner_relax_test.py":
+    }),
+    "tests/contract_inliner_relax_test.py": frozenset({
         "9c1f9c126055da0f30576e144ee0213804b52783e816d6f76cc986c7f3401792",
+    }),
     #: r175：r167 之后该契约已同步到 e2fabb41（历史 c7e965 仍在 git 留痕），
     #: 本轮改 D19 口径断言前移后存档值为 e2fabb41，登记当前存档值作合法漂移。
-    "tests/contract_policy_binding_test.py":
+    "tests/contract_policy_binding_test.py": frozenset({
         "e2fabb41f87f43e02fa3206bdd0cb06ecd02d785856013e1e2f317bcf63695c5",
+    }),
     # r175 口径修订：policy_binding 与 selftest_evidence 两份存档互钉成环
     #（各自 caliber 都含对方的 hash），重生成无法同时自洽。只登记被替换的
     # 旧值作合法漂移：任一方精确等于它才归一，双方改成别的仍逐字比对转红。
-    "scripts/selftest_evidence_census.jsonl":
+    "scripts/selftest_evidence_census.jsonl": frozenset({
         "a4921a6548e3efb3270b2de6a69b478aa6a48afa621719cd5b0ed0a6bd4d185b",
+    }),
 }
 TEST_DRIFT_CANONICAL = "__r137_test_drift_frozen__"
 
@@ -109,8 +121,9 @@ def normalize_pair(saved: dict, disk: dict) -> None:
             disk[ENV_KEY] = ENV_CANONICAL
     # 判据互钉：任一方精确等于登记旧 hash 才归一（篡改双方为非旧值 ⇒ 转红）。
     # 不假设调用方 saved/disk 顺序（有的契约传 (live, saved)）。
-    for rel, legacy in TEST_DRIFT_LEGACY.items():
-        if rel in saved and rel in disk and (saved[rel] == legacy or disk[rel] == legacy):
+    for rel, legacy_hashes in TEST_DRIFT_LEGACY.items():
+        if (rel in saved and rel in disk
+                and (saved[rel] in legacy_hashes or disk[rel] in legacy_hashes)):
             saved[rel] = TEST_DRIFT_CANONICAL
             disk[rel] = TEST_DRIFT_CANONICAL
 

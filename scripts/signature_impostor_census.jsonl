@@ -13,7 +13,7 @@
     "scripts/probe_policy_reach.py": "13088aee616e32d2fe7a70f839e92364c59216ed2355b5a705ff63042c07de5d",
     "scripts/caliber_superseded.py": "7714d621447a572f5166fe25880f0ddbaa67cfb529d357119e6fd5efffbdff6e",
     "tests/contract_context_gate_test.py": "4b7721d4de44b5e291101ae743f2ccbe548bd540eab1defdd5490c3540e9ef21",
-    "tests/contract_default_effect_test.py": "529a101d85a5fd051e10702bd064fe3fdc51f466618115fd53a467db5b89ad91",
+    "tests/contract_default_effect_test.py": "66aaccec76289b02adc9a29e0558c5ea47d206b8b06bcab7b2be0b005d0f2f7a",
     "tests/contract_zero_discrimination_test.py": "ef2786bd4acd9b483c84bbcf0c24b632e1381f2b9cf7027951f0d2675e2a407b",
     "tests/contract_selftest_evidence_test.py": "b9cdf1d555a3ce8887e3df51f6f9a0fcca0d3dd5c1ae194c3d4a495ca9064dad",
     "tests/contract_policy_binding_test.py": "e2fabb41f87f43e02fa3206bdd0cb06ecd02d785856013e1e2f317bcf63695c5",

@@ -110,9 +110,15 @@ def conditions(d: Dict[str, Any]) -> Dict[str, bool]:
     V["A16"] = cs["n_files"] > 0
     V["A17"] = A["n_field_level_on_default_object_total"] == 0
     V["A17b"] = A["n_field_level_total"] == 1
-    V["A18"] = rp["n_live"] == 5
-    V["A19"] = rp["n_archive"] == 5
-    V["A20"] = rp["match"] is True
+    # r216 口径变更（用户拍板「改 193/r117 判据口径」）：规模量从「钉死
+    # ==5」改为「锚集合包含 + 下限」。archive 的 5 个文件是事实锚（被
+    # caliber 逐键 hash 钉死）；live 必须包含全部 archive 锚（删已知⇒红），
+    # 允许多出合法新增调用点（不做全等）。A20 由「全等」改为「archive⊆live」。
+    _rp_anchor = set(rp.get("archive") or [])
+    _rp_live = set(rp.get("live") or [])
+    V["A18"] = rp["n_live"] >= 5 and _rp_anchor <= _rp_live
+    V["A19"] = rp["n_archive"] >= 5 and len(_rp_anchor) == rp["n_archive"]
+    V["A20"] = bool(_rp_anchor) and _rp_anchor <= _rp_live
     V["A21"] = A["merged_into_bool"] is False
 
     # ── B 组：运行读数 ──
@@ -384,12 +390,15 @@ def run_c() -> List[str]:
     ck("F5 A1 四文件纳入候选面 + scan_text 零命中 + 正例有牙",
        len(in_surface) == 4 and hits == 0 and teeth)
 
-    ck("F6 验锚 OK 3/3 + closure 全绿 + 192 分母仍 5 + 存档非 .json",
+    # r216：F6 规模项从「==5」改为「>=5 + 存档锚 ⊆ live」，与 A18–A20 同口径。
+    _f6_anchor = set((A.get("rp_call_sites") or {}).get("archive") or [])
+    _f6_live = set((A.get("rp_call_sites") or {}).get("live") or [])
+    ck("F6 验锚 OK 3/3 + closure 全绿 + 192 分母包含锚 + 存档非 .json",
        a["ok"] is True and a["repos"] == 3 and not a["diffs"]
        and not a["caliber_diffs"]
        and len(d["closure"]) == d["derived"]["n_closure"]
        and all(v is True for v in d["closure"].values())
-       and rp["n_live"] == 5
+       and rp["n_live"] >= 5 and bool(_f6_anchor) and _f6_anchor <= _f6_live
        and SELF_ARCHIVE_NAME.endswith(".jsonl"))
     return fails
 

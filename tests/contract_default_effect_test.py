@@ -89,7 +89,14 @@ def conditions(d: Dict[str, Any]) -> Dict[str, bool]:
     V["A6"] = A.get("readers", {}).get("allow_unstable") == ["evaluate_case", "main"]
     V["A7"] = A.get("production_entry_calls") == ["main"]
     V["A8"] = A.get("n_production_entry_files") == 1
-    V["A9"] = (A.get("n_call_sites") == 5
+    # r216 口径变更（用户拍板「改 193/r117 判据口径」）：规模量从「钉死
+    # ==5」改为「锚集合包含 + 下限」。ANCHOR=存档 A 账登记的 5 个已知调用点
+    # 文件（事实成员清单，被 caliber 逐键 hash 钉死，非结论字段）。
+    # 合法新增调用点 ⇒ live ⊇ anchor 仍绿；删任一已知 ⇒ anchor ⊄ live 转红。
+    # n_attribute_form_sites==4 是抽取器形态牙齿，保留不放宽。
+    _archive_sites = set((A.get("resolve_policy_calls") or {}).keys())
+    V["A9"] = (A.get("n_call_sites") >= 5
+               and len(_archive_sites) == A.get("n_call_sites")
                and A.get("n_attribute_form_sites") == 4
                and A.get("denominator_stable_by_explicit_exclusion") is True)
     V["A9b"] = A.get("excluded_self_measure_modules") == [
@@ -241,6 +248,8 @@ def live_recompute() -> Dict[str, Any]:
         "run_all_has_policy": ra["has_policy"],
         "run_all_args": ra["args"],
         "n_call_sites": len(rpc),
+        # r216：新增成员清单，供 F3 包含式对拍（锚 ⊆ live，不钉规模全等）。
+        "call_site_files": sorted(rpc.keys()),
         "production_entry": [f for f in rpc.get(pde.CG_SRC, {}).get("functions", [])
                              if f == "main"],
         "attr_teeth": pde.extractor_selfcheck(ft)["attr_form_teeth"],
@@ -284,8 +293,13 @@ def run_c() -> None:
     A = D["accounts"]["A_entry_points"]
     B = D["accounts"]["B_runtime_evidence"]
     C = D["accounts"]["C_reach_by_evidence_type"]
+    # r216 口径变更：规模全等 → 包含式对拍。archive 的 5 个已知文件是锚，
+    # live 必须包含全部锚（删任一已知⇒False），允许多出合法新增（⊆ 单向）。
+    _anchor_sites = set((A.get("resolve_policy_calls") or {}).keys())
+    _live_sites = set(live["call_site_files"])
+    _call_sites_contained = (bool(_anchor_sites) and _anchor_sites <= _live_sites)
     f3 = (live["fields"] == A["fields"] == C["fields"]
-          and live["n_call_sites"] == A["n_call_sites"]
+          and _call_sites_contained and live["n_call_sites"] >= A["n_call_sites"]
           and live["production_entry"] == A["production_entry_calls"]
           and live["run_all_has_policy"] == A["run_all_signature"]["has_policy"]
           and live["run_all_args"] == A["run_all_signature"]["args"]
