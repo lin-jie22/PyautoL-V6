@@ -13538,3 +13538,36 @@ MEMORY §4 残留「CI C 组 SKIP（§184 已归因 §176 截断）」；§176 R
 - 全量前 `realrepo_baseline.py verify --json` ok=true、骨架 3 份（C3 期望值，环境健康）；全量原参数 `141 pass / 0 fail / ok=true`（139 scripts/141 runs，1612s≈26m52s，stderr 0、零 non-pass，权威顶层 counts+ok）。CI run `48754904026`（HEAD `0fd6bad`）`completed success`，3.11 `149879729874` / 3.12 `149879729346` / 3.13 `149879729947` 三档全绿。全量首跑无红（本机骨架已归档至 3 份原始物证，未重演 r213 的 6 份叠加）。
 - ⛔ 全量与 CI 只证明零产品改动无回归、不推翻 §2 裁决：CI 全绿≠C 组真跑（骨架依赖型 C3/C4 在 CI 设计性 SKIP、annotation `if: failure()` 无 SKIP 明细，见 OBS-6）。
 - ⛔ 全量与 CI 只证明零产品改动无回归、不推翻 §2 裁决。
+
+
+### 229. r215 §4 最后两开口「193 动态分母钉常量 / r117 contract_surface 同源」只读取证：同根=判据规模量可被新增文件改写，三道防线已收紧且实测稳定，真正改判据口径须另拍板（2026-12-11）
+
+MEMORY §4 残留最后两项，最终收口报告 `:114` 原文并列登记。用户「继续」授权只读取证。零产品改动、不调 LLM、不改判据/存档/README 既有章节。verdict=DYNAMIC_DENOMINATOR_AND_CONTRACT_SURFACE_SAME_ROOT_SCALE_QUANTITY_REWRITABLE_BY_NEW_FILES_THREE_GUARDS_TIGHTENED_STABLE_REAL_RECALC_NO_LIVE_DEFECT_REAL_CALIBER_CHANGE_NEEDS_APPROVAL。
+
+═══ 一、判据设计（先钉尺子）═══
+
+- `eval-standard-anchoring` 契约①「尺子不能随被测者下移」、契约⑤「区分观察/推断/未知、静态不得声称看到了运行、缺失不得读作否定」+「先钉时间归属、文档现状常已过期」；项目规则 68「判据必须与被测对象同源」、24「恒定先怀疑量具」、122「构造必然≠证据」。
+- 三假设：H1 活缺陷（分母被钉死常量、快照读不全）须修 vs H2 同根（规模量可被新增文件改写）但三道防线已收紧、实测稳定，改判据口径是另一件事须另拍板 vs H3 现状仍恒真假绿须立即修。
+- 判据：只看源码字面 + 纯函数只读实算 + 现成存档读数；注释只作线索、实算才作证据；不把「判据写 >0」读成「钉死常量」。
+
+═══ 二、观察（决定性）═══
+
+- OBS-1 同根=判据规模量可被新增文件改写：① `probe_default_effect.py:228` `resolve_policy_calls_all()` 全仓 AST 数 `CG.resolve_policy(...)` 调用点当 A 账分母（新加调用点 5→6 致对拍红，§193 L100-108）；② `probe_signature_impostor.py:311` `contract_surface()` 扫全仓 `tests/contract_*_test.py` 的 ck/chk 形态（新加契约改 n_files）。命中契约①。
+- OBS-2 防线一同源化：`probe_signature_impostor.py:338-346` `rp_call_sites()` 复用 192 白名单不另写词表（首版自扫得 7 漏白名单→改调 192 抽取器）；`probe_default_effect.py:222-240` `SELF_MEASURE_MODULES` 排除自身 2 模块并把清单写进读数「不隐藏」。规则 68 同源。
+- OBS-3 防线二不进 discover 面：`probe_multistep_census.py:13`/`probe_field_surface.py:13`/`probe_mainflow_closure.py:26` 逐字「放 scripts/ 存 .jsonl 避 193 F3 动态分母」；`full_run_ledger_contract.py:4-7`/`contract_selftest_evidence_test.py:4-8` 逐字「不出现 resolve_policy 调用点、用 getattr/setattr 等价」。r214 全量 runs 实测这 6 个量具/契约 **0 命中**（discover 仅 `contract_*_test.py`，`aether/check.py:220-225`）——绕行真生效非空话。
+- OBS-4 防线三只判下限：`contract_signature_impostor_test.py:110` `A16 = cs["n_files"] > 0`（非空不判==127）、`:322-361` r137「合法漂移归一」+ `DIAGNOSTIC_contract_surface`「只记录不判定」、F3 判据体 `:364-368` 只判 `not diffs and not cal_diffs and len(pairs)==18 and len(caliber)==len(psi.CALIBER_FILES)`。README「快照钉死 127 份」指 caliber 逐键磁盘 hash 锁的那份存档，非把 n_files 钉成常量阈值。
+- OBS-5 分母实算（决定性纯只读）：`pde.resolve_policy_calls_all()` 实测 `n_live=5`，文件集 `{probe_context_gate, probe_inliner_relax, probe_policy_reach, contract_context_gate_test, contract_inliner_relax_test}`；`default_effect_census.json` A 账 `n_archive=5` 同集，`match=True`。历史 5→6 漂移是当年新量具真加调用点，现状两道防线后锁回 5。
+- OBS-6 恒定≠假绿（证伪 H3）：分母 5 是 `live==archive` 双源对拍结果、非写死单值；`probe_default_effect.py:611` `n_call_sites>=5` 与 `probe_signature_impostor.py:678-679` `rp.match and n_live==5 and n_archive==5` 皆「下限+双源一致」，一边运行时全仓 AST 重扫、一边存档快照，来源独立；§193 反证四阶段 `127/127` 篡改字段全打红。非规则 195「两边同错」。
+
+═══ 三、推断与裁决 ═══
+
+- H3 排除（双源对拍、只判下限、绕行 0 命中，无恒真假绿）；H1 部分成立但三防线已处置、实测稳定；H2 成立（开口收窄为同根风险已实质解决、现状稳定，「改判据口径」是另一次变更须另拍板）。
+- 裁定：两开口不翻案、不报收益、生产端到端真修复仍 0；零产品改动，不改 192/193/r117 任何判据/契约/存档/README 既有章节。
+- ⛔ go/no-go：不建议现在改判据口径——①三防线已收紧、实测稳定（OBS-5）改无收益；②「让判据规模随被测面增长」重新打开契约①尺子下移口子，须先有新外部锚；③须全量题面对拍 + 反证四阶段全绿才敢合（§193 四次才收口先例）。若拍板要开须明确：规模量权威来源、双源改几源、白名单扩缩规则、对拍/反证方案。
+- 量具纪律：注释只当线索、实算才当证据（契约⑤）；未重跑 §193 反证组（不重复取证）；不外推未扫的其他「规模量入判据」契约。
+
+═══ 四、全量与 CI 收口 ═══
+
+- 报告 `V6-r215-动态分母与快照口径两开口只读取证-...-20261211.md` §0–§2；X44 逐字命中 verdict 行 L10。
+- 本轮零产品改动，全量/CI 读数回填待补（归档后按惯例 verify 三 repo+骨架 3 份、跑原参数全量确认无回归）。
+- ⛔ 全量与 CI 只证明零产品改动无回归、不推翻 §2 裁决。
