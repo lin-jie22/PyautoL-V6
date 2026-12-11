@@ -13607,3 +13607,13 @@ MEMORY §4 残留最后两项，最终收口报告 `:114` 原文并列登记。�
 - ⚠️ 第一次全量红（如实留痕）：改前基线 worktree `be49a76` 141/0 绿，改后首跑 `139/2 fail`（`contract_policy_binding_test.py` D37 / `contract_selftest_evidence_test.py` F1）——改前绿改后红=真实连锁非环境假失败（规则 119）。根因：改 default_effect 契约后磁盘 hash=`66aaccec…`，该文件被 11 份存档钉 caliber，其中 3 份钉 `529a101d…` 历史值未登记进 `TEST_DRIFT_LEGACY`（只登记了 `83e15d7…`）⇒ 归一失效。修复=正规通道非放宽：`registry_identity.py` 的 `TEST_DRIFT_LEGACY` 值扩为 frozenset（同构 `ENV_LEGAL_HASHES`）、登记第二合法历史 hash `529a101d…`、`normalize_pair` 判断改 `in`；判定强度不变（未登记第三值仍红，归一反证 5/5 `NORMALIZATION_TEETH_OK`）；该文件未被任何存档钉死、改它零签名漂移。
 - **最终全量绿**：改前基线 worktree `be49a76` `141 pass/0 fail ok=true`；改后最终（含连带归一修复）`141 pass/0 fail ok=true exit=0`（1476s≈24m36s，stderr 0，零 non-pass）。逐 run 对拍 140 脚本 `status/rc` **零差异**、判定层零新增 FAIL ⇒ 改判据口径无回归。**CI** run `48817787039`（HEAD `07735c6`）`completed success`，3.11 `150098080406` / 3.12 `150098080740` / 3.13 `150098080687` 三档全绿。
 - ⛔ 全量与 CI 只证明改口径无回归、不推翻 §1–§4 裁决。
+
+### 231. r217 落盘级反证只读取证：r216「包含式对拍+下限」实施缺口——存档快照判据恒真、两处实时精确对拍漏改仍误伤合法新增（2026-12-12）
+
+- 授权与边界：用户「继续」；承 r216（方向裁决正确、8/8 合成反证、全量 141/0、CI 三档绿）。本轮**只读取证**，主仓库零产品/判据改动；落盘变更全在临时 worktree `8932ca9`，用完即删。skill `eval-standard-anchoring` 契约⑤⑥ + 第34条。
+- 动机（反证路径与落盘路径不同源）：r216 的 `run_a()` 反证直接改存档 dict `dd[...]["rp_call_sites"]["live"]` 后喂 `csi.conditions(dd)`，而 `conditions()` 的 `rp = A["rp_call_sites"]` 来自存档、不调实时抽取器 `psi.rp_call_sites()` ⇒ 那是「改存档喂条件」，非「改磁盘喂尺子」（契约⑥判据须同源）。F3 入口 monkeypatch `pde.resolve_policy_calls_all` 才是真路径。
+- 三场景落盘实测（临时 worktree）：A 合法新增 `aether/_r217_live_site.py`（if False 内 direct 调用、零副作用、未被 caliber 钉）⇒ `n_live 5→6`：default_effect A9/F3 PASS 但 **F6 FAIL**（`same=False`）；sig A9/A18–A20/F6 PASS 但 **F3 FAIL**（`diffs=['rp_live']`）。B 删 `scripts/probe_inliner_relax.py` 两处锚调用⇒`n_live=4`：**A18/A19/A20 仍 PASS**；C 删+增⇒`n_live=5`：**A18/A19/A20 仍 PASS**。
+- 根因（只读取证逐行）：①存档快照判据恒真——`contract_signature_impostor_test.py:76/81` `rp=A["rp_call_sites"]` 来自 `csi.load()` 存档，`:119-121` A18–A20 与 `:390-398` F6、default_effect `:92` A9 全读存档快照，落盘增删无感⇒恒 PASS（死代码/恒真断言，契约⑥）。②两处漏改的实时精确对拍——`contract_default_effect_test.py:345` `A2["n_call_sites"]==A["n_call_sites"]`（`A2=pde.account_a():341`→`account_a():316` 实时扫盘）与 `contract_signature_impostor_test.py:336` `rp_live` 对拍（`live_recompute():246` `psi.rp_call_sites()` 实时 vs 存档）；r216 的 OBS-2「==5 全库枚举」只列 A9/F3/A18–A20/F6，未列这两处「实时值 vs 存档值全等」⇒漏改。
+- 结论分层：观察=A 场景两处转红无 caliber 干扰、B/C 场景 A18–A20 恒 PASS、r216 反证靠改存档 dict 制造红；推断=r216 方向裁决正确但实施未覆盖全部判据路径、反证与被测不同源；未知=改后牙齿是否足够须拍板后另做落盘反证，不声称产品洞、不推翻 r216 全量/CI 事实。
+- 修复三案（须拍板，本轮不实施）：A 最小对齐——两处实时对拍改「锚⊆实时+下限」、补成员清单读数、重做 caliber 联动、落盘 A/B/C 真喂磁盘；B 不改代码只收窄声明（F3 真路径、A 组仅自洽）；C 搁置登记已知缺口。推荐 A 但**须先拍板**，改后重跑落盘反证+全量逐 run 对拍+CI。
+- 报告：workspace `V6-r217-落盘级反证取证-...-20261212.md`；X46 逐字命中 verdict 行。零产品改动、不报收益、不翻案、生产端到端真修复仍 0。
