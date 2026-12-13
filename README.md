@@ -13632,3 +13632,13 @@ MEMORY §4 残留最后两项，最终收口报告 `:114` 原文并列登记。�
 - **收口读数（回填）**：归档提交见下（docs §232）。全量前 verify ok=true（三 repo boltons/more-itertools/attrs）；全量原参数 `141 pass/0 fail ok=true exit=0`、stderr 0、顶层 counts+ok，与 r217 最终态基线逐 run 对拍 140 脚本 `status/rc` **零差异**、`counts` 一致 ⇒ 零产品/判据改动无回归。CI run 与三档 job 读数见下方回填。⛔ 全量/CI 只证明无回归，不推翻 §232 只读取证裁决、不报收益、不翻案 r216/r217、生产端到端真修复仍 0。
 
 - **CI 读数（回填）**：CI run `49106011862`（HEAD `068d29d5`）`completed success`，3.13 `151054666708`/3.11 `151054666954`/3.12 `151054667000` 三档全绿。归档提交 `068d29d` 已推、工作树干净。至此 r218 全链路（取证报告/量具/§232/X47/全量/两处读数回填）收口。
+
+### 233. r219 方案 A 实施：四处实时调用点判据统一「包含式对拍 + 下限」（用户拍板，2026-12-13/14）
+
+- 授权与边界：用户明确拍板「方案 A，三处实时路径统一改」；承 r216（改判据口径）→ r217（落盘反证揭实施缺口）→ r218（全判据面普查）。skill `eval-standard-anchoring` 契约①⑤⑥（尺子不可被被测改写 / 结论分层 / 反证组）＋第34/68条（判据与被测同源）。改的是**判据口径**（3 契约 + 1 登记簿），零产品源码改动、零存档改动；落盘反证全在临时 worktree `4a2c75e`、用完即删；不报收益、不翻案 r216/r217/r218 只读取证裁决，生产端到端真修复仍 0。
+- 四处改动（diff 见 workspace `r219_judgment_diff.patch`）：`contract_default_effect_test.py:345` F6 `same`（实时规模全等 → 锚集合⊆实时集合且规模≥锚）；`contract_signature_impostor_test.py:336` F3 `rp_live`（裸列表全等 → 包含式布尔对、成员清单降为 detail 诊断）；`contract_selftest_evidence_test.py:314` F6 `len(rpc)==5` → 包含式；**实施中真喂磁盘反证暴露第 4 处** `contract_selftest_evidence_test.py:264` F3 `denominator`（实时成员集 vs 存档规模全等 → 包含式；与第 3 处同契约/同锚/同调用点族/同目的，显式标注纳入、不扩大到其他族）。锚全部取自存档成员清单（不可被被测改写），实时值由尺子自己的抽取器真扫盘（`pde.account_a()` / `psi.rp_call_sites()` / `pse.resolve_call_sites_all()`）；删任一已知锚 ⇒ 转红（牙齿）、合法新增 ⇒ 不误伤。逐形态牙齿（`n_attribute_form_sites==4`）、抽取器 teeth、自身模块排除、结构性断言（`pairs` 仍 18 项等）全部保留；sig F6 / A18–A20 存档快照恒真族不在实时路径范围、保持不动。
+- caliber 联动：改测试文件后磁盘 hash 变化，按 r216 先例把存档已钉的历史 hash 登记进 `registry_identity.TEST_DRIFT_LEGACY`（default +`66aaccec…`；sig 新建 entry +`2a2a3827…`/`76e3452a…`；selftest +`b9cdf1d…`），不改任何存档文件、非放宽判定；归一牙齿反证 8/8 `NORMALIZATION_TEETH_OK=True`（未登记第三值仍逐字转红）。
+- 真喂磁盘落盘反证（临时 worktree，调用真实判定函数 `live_recompute()`/`conditions()`/F6，非 r216 的改存档 dict）：A 合法新增 `aether/_r219_live_site.py` 令 `n_live 5→6` ⇒ 四处全绿（改前 r217/r218 三处在此场景全红）；B 删 `scripts/probe_inliner_relax.py` 两处锚调用令 `n_live=4` ⇒ 四处全红；C 删锚+增新令规模仍 5 ⇒ 四处全红（包含靠成员集合而非规模，无法「删一增一」绕过）。契约⑥「判据与被测同源」达成。
+- 结论分层：观察=四处 A 绿/B 红/C 红、归一牙齿 8/8、三份契约单跑 rc=0；推断=方案 A 在四处实时路径达成「合法扩张不误伤、删锚/绕过被拦」，第 4 处是 r218 字面量具（只扫 `==5`）的结构性盲区——「实时值 vs 存档值全等」不限字面 5；未知=sig F6/A18–A20 存档快照恒真族不在范围、非调用点规模族同构待另立题。
+- 报告：workspace `V6-r219-方案A实施-四处实时调用点判据统一包含式对拍-真喂磁盘反证A绿B红C红-caliber联动登记-20261213.md`；X48 逐字命中 verdict 行。
+- **收口读数（回填）**：全量前 verify 三 repo（boltons/more-itertools/attrs）ok=true；全量原参数 `141 pass/0 fail ok=true`（stderr 0、顶层 counts+ok）、与 r218 最终态基线 `/tmp/r218_full.json` 逐 run 对拍 140 脚本 `status/rc` **零差异**（`/tmp/r219_full.json`，141 runs/140 unique scripts、diff count=0）、`counts` 一致 ⇒ 改判据口径无回归。CI 读数见下方回填。⛔ 全量/CI 只证明无回归，不推翻 r216–r218 取证裁决、不报收益、生产端到端真修复仍 0。

@@ -260,6 +260,12 @@ def run_c() -> List[str]:
 
     # F3 同源实算（事故版函数补丁 ⇒ 打红）
     lr = live_recompute()
+    # r219 方案 A 第 4 处：denominator 包含式对拍（锚 = 存档 call_site_files）。
+    _f3_denom_anchor = set(A.get("call_site_files") or [])
+    _f3_denom_live = set(pse.account_a().get("runtime_call_site_files_now") or [])
+    _f3_denom_contained = (bool(_f3_denom_anchor)
+                           and _f3_denom_anchor <= _f3_denom_live
+                           and lr["denominator"] >= len(_f3_denom_anchor))
     same = (lr["glob_pattern"] == A["discover_glob"]["pattern"]
             and lr["glob_teeth"] == A["discover_glob"]["teeth"]
             and lr["n_contract"] == A["n_contract_files_true_run"]
@@ -268,7 +274,11 @@ def run_c() -> List[str]:
             and lr["selftest_has_adopt"] == A["selftest_covers_adopt_probe"]
             and lr["main_sinks"] == A["main_policy_sinks"]["sinks"]
             and lr["run_all_has_policy"] == A["main_policy_sinks"]["run_all_has_policy"]
-            and lr["denominator"] == A["n_runtime_call_site_files_now"]
+            # r219（方案 A 第 4 处，落盘反证暴露 / r218 ==5 字面量具漏列）：
+            # denominator 实时成员集 vs 存档规模全等 → 包含式（锚⊆实时+下限）。
+            # 锚 = 存档 A.call_site_files；live = pse.account_a().runtime_call_site_files_now。
+            # 删任一已知锚 ⇒ False（牙齿）；合法新增 ⇒ True（不误伤）。
+            and _f3_denom_contained
             and lr["self_out"] == A["self_modules_not_in_denominator"]
             and lr["n_selftest_ast"] == B["n_selftest_ast"]
             and lr["per_full"] == B["n_resolve_policy_per_full_check_lower_bound"]
@@ -303,15 +313,22 @@ def run_c() -> List[str]:
        all(f in cfiles for f in PENDING) and all(v == 0 for v in hits.values())
        and len(scan_text("x = '/Users/" + "linshaojie" + "/V6'\n")) >= 1)
 
-    # F6 一次真实验锚 + closure 44/44 + 分母不漂移
+    # r219（拍板方案 A）：rpc 实时扫盘 vs 存档规模全等 → 包含式对拍。
+    # 锚 = 存档 A_call_site_strata.call_site_files（不可被被测改写）；
+    # live = pse.resolve_call_sites_all() 本次实时扫盘。删任一已知锚 ⇒ False（牙齿），
+    # 合法新增 ⇒ True（不误伤）；自身模块排除继续保留。
     a = anchor_once()
     rpc = pse.resolve_call_sites_all()
-    ck("F6 验锚 OK 3/3 + closure 44/44 + 分母仍 5 且自身模块不在内",
+    _f6_anchor = set(A.get("call_site_files") or [])
+    _f6_live = set(rpc.keys())
+    _f6_contained = (bool(_f6_anchor) and _f6_anchor <= _f6_live
+                     and len(rpc) >= len(_f6_anchor))
+    ck("F6 验锚 OK 3/3 + closure 44/44 + 实时调用点包含存档锚且自身模块不在内",
        a["ok"] is True and a["repos"] == 3 and not a["diffs"]
        and not a["caliber_diffs"]
        and len(d["closure"]) == 44
        and all(v is True for v in d["closure"].values())
-       and len(rpc) == 5
+       and _f6_contained
        and "scripts/probe_selftest_evidence.py" not in rpc
        and "tests/contract_selftest_evidence_test.py" not in rpc)
     return fails

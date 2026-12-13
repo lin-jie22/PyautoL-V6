@@ -319,6 +319,13 @@ def run_c() -> List[str]:
     B = d["accounts"]["B_runtime_readouts"]
     cs, st, rp = A["contracts"], A["selftest"], A["rp_call_sites"]
     live = live_recompute()
+    # r219（拍板方案 A）：rp_live 实时扫盘 vs 存档全等 → 包含式对拍。
+    # 锚 = 存档 A.rp_call_sites.live（不可被被测改写）；current = psi.rp_call_sites() 实时。
+    # 删任一已知锚 ⇒ contained=False ⇒ diffs 出现 rp_live（牙齿）；合法新增 ⇒ True（不误伤）。
+    _f3_rp_anchor = set(rp.get("live") or [])
+    _f3_rp_current = set(live["rp_live"])
+    _f3_rp_contained = (bool(_f3_rp_anchor) and _f3_rp_anchor <= _f3_rp_current
+                        and len(live["rp_live"]) >= len(rp["live"]))
     pairs = {
         "fields": (live["fields"], A["policy_fields"]),
         "st_kinds": (live["st_kinds"], st["kinds"]),
@@ -333,7 +340,8 @@ def run_c() -> List[str]:
         # r137 债③：per_file（每契约文件形态分布）也降为诊断——它随新增契约
         # 变化，属规模/形态读数；产品正确性由逐键 hash(cal_diffs)+抽取器 teeth+逐字段读数判定。
         "teeth": (live["teeth"], A["extractor_teeth"]),
-        "rp_live": (live["rp_live"], rp["live"]),
+        # r219：包含式布尔对（锚⊆实时+下限）替代裸列表全等；成员清单见 detail 诊断。
+        "rp_live": (_f3_rp_contained, True),
         "rp_archive": (live["rp_archive"], rp["archive"]),
         "imp_ok": (live["imp_ok"], B["impostor"]["selftest_ok"]),
         "imp_lines": (live["imp_lines"], B["impostor"]["n_assertion_lines"]),
@@ -370,8 +378,9 @@ def run_c() -> List[str]:
     ck("F3 ⛔ 同源实算 A/B 账逐字段对拍 + caliber 逐键磁盘 hash 零差异",
        not diffs and not cal_diffs and len(pairs) == 18
        and len(d["caliber"]) == len(psi.CALIBER_FILES),
-       "diffs=%s cal_diffs=%s contract_surface(诊断)=%s" % (
-           diffs, cal_diffs, DIAGNOSTIC_contract_surface))
+       "diffs=%s cal_diffs=%s contract_surface(诊断)=%s rp_live(诊断 锚%d/实时%d)=%s" % (
+           diffs, cal_diffs, DIAGNOSTIC_contract_surface,
+           len(_f3_rp_anchor), len(_f3_rp_current), sorted(_f3_rp_current)))
 
     # F4：真跑 Impostor 事故 —— 全绿但字段语义全错；对照组打红有牙
     ck("F4 ⛔ 真跑 Impostor：selftest 15/15 绿 + 签名 2/2 绿 + 4 位全 False + 对照打红",

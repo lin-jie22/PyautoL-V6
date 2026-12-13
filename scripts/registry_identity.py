@@ -71,12 +71,22 @@ TEST_DRIFT_LEGACY = {
         "83e15d7478bd9e4bbc085fa91974c8df6cf9e6f62dc1f28b09f2a5513d56e8c3",
         # r216：policy_binding/selftest_evidence/truerun_count 三份存档钉的历史值。
         "529a101d85a5fd051e10702bd064fe3fdc51f466618115fd53a467db5b89ad91",
+        # r219：signature_impostor 存档钉的历史值（r216 口径落盘后的合法版本）。
+        "66aaccec76289b02adc9a29e0558c5ea47d206b8b06bcab7b2be0b005d0f2f7a",
+    }),
+    #: r219：方案 A 改三处实时调用点判据后，以下契约磁盘 hash 变更；登记各存档
+    #: 钉住的历史值作合法漂移（任一方命中旧值才归一，未登记的第三值仍逐字转红）。
+    "tests/contract_signature_impostor_test.py": frozenset({
+        "2a2a38270e4d8638075e19e615af4cdec81eeaf29e74e849a9d6b8f39da8d02f",
+        "76e3452a368e49917689875b8c783c4e4f37ff2261616ffc0bb3413b20f9d327",
     }),
     "tests/contract_zero_discrimination_test.py": frozenset({
         "f536bb50d1a281eff223129a9a585b5299ddf4b24550ad4bd79cd1d214afc993",
     }),
     "tests/contract_selftest_evidence_test.py": frozenset({
         "899c957d9f36b1d8acc067a756e2cb47a243f4dd043a79cea1c8a383ab1ac3b2",
+        # r219：signature_impostor/full_run_ledger 存档钉的历史值。
+        "b9cdf1d555a3ce8887e3df51f6f9a0fcca0d3dd5c1ae194c3d4a495ca9064dad",
     }),
     "tests/contract_inliner_relax_test.py": frozenset({
         "9c1f9c126055da0f30576e144ee0213804b52783e816d6f76cc986c7f3401792",

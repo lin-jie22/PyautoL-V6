@@ -342,7 +342,16 @@ def run_c() -> None:
     A2 = pde.account_a()
     B2 = pde.account_b()
     C2 = pde.account_c(A2, B2)
-    same = (A2["n_call_sites"] == A["n_call_sites"]
+    # r219（拍板方案 A）：实时调用点规模全等 → 包含式对拍。
+    # 锚 = 存档 A_entry_points.resolve_policy_calls 的成员清单（不可被被测改写）；
+    # live = account_a() 本次真实扫盘。删任一已知锚 ⇒ False（牙齿保留），
+    # 合法新增调用点 ⇒ True（不误伤）。与 F3 / A9 同口径。
+    _f6_anchor_sites = set((A.get("resolve_policy_calls") or {}).keys())
+    _f6_live_sites = set((A2.get("resolve_policy_calls") or {}).keys())
+    _f6_sites_contained = (bool(_f6_anchor_sites)
+                           and _f6_anchor_sites <= _f6_live_sites
+                           and A2["n_call_sites"] >= A["n_call_sites"])
+    same = (_f6_sites_contained
             and B2["n_main_runtime_evidence"] == B["n_main_runtime_evidence"]
             and C2["static"]["ratio"] == C["static"]["ratio"]
             and C2["offline_190_191"]["ratio"] == C["offline_190_191"]["ratio"]
