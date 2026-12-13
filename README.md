@@ -13619,3 +13619,14 @@ MEMORY §4 残留最后两项，最终收口报告 `:114` 原文并列登记。�
 - 报告：workspace `V6-r217-落盘级反证取证-...-20261212.md`；X46 逐字命中 verdict 行。零产品改动、不报收益、不翻案、生产端到端真修复仍 0。
 
 - **收口读数（2026-12-12 回填）**：归档提交 `1148a01`（docs §231）已推、工作树干净。全量前 verify ok=true；全量原参数 `141 pass/0 fail ok=true exit=0`（stderr 0、顶层 counts+ok、耗时约 30 分钟），与 r216 最终态基线逐 run 对拍 140 脚本 `status/rc` 零差异（基线尾部 shell 回显用 raw_decode 绕开）。CI run `48833155233`（HEAD `1148a016`）`completed success`，3.11 `150152704327`/3.13 `150152704916`/3.12 `150152705123` 三档全绿。⛔ 全量/CI 只证明零产品改动无回归，不推翻 §231 只读取证裁决、不报收益、不翻案 r216，生产端到端真修复仍 0。
+
+### 232. r218 调用点规模判据全判据面普查（只读取证）：语义级「==5 钉死」来源分类，r216 字面枚举漏第三处实时钉死 selftest F6（2026-12-12）
+
+- 授权与边界：用户「继续」；承 r217（落盘反证揭 r216 实施缺口），本轮推广为全判据面系统普查。只读，主仓库零产品/判据改动；落盘变更全在临时 worktree `756aea5`、用完即删。skill `eval-standard-anchoring` 契约①⑤⑥ + 第24/133条（恒命中先怀疑量具）。
+- 量具口径修正：初查 `_load(` 命中 138/139 ⇒ 假阳性（加载存档通用入口）；改语义级 AST 分类（调用点规模族 token + `Eq` 常量 5，按来源分 live_pin/archive_pin/floor）。量具 `tools/v6_r218_callsite_pin_audit.py`（workspace，非产品），注入反证 passed=true；中途修正模块级 ast.walk 把函数内实时调用串入模块表的一处假阳性。
+- 全量读数（210 文件=139 契约+71 探针）：调用点规模族 `==5` 钉死 12 处——实时钉死 1 处 `contract_selftest_evidence_test.py:314` `len(rpc)==5`（`pse.resolve_call_sites_all()`→`PDE.resolve_policy_calls_all()` 同源实时扫盘，**r216 OBS-2 与 r217 均漏列**）；存档恒真 11 处（policy_binding:111/256/434、selftest_evidence:72/73/102、sig:198、probe_policy_binding:652、probe_selftest_evidence:522、sig probe:678/679 人工核对）。r216 已改包含式（default:98、sig:119/120/401、default:302、sig:401、probe_default:611）不计入钉死。加 r217 两处非字面全等对拍（default:345/sig:336），**实时路径完整图景=3 处**。
+- 落盘反证（临时 worktree 真喂磁盘）：A 合法新增 `aether/_r218_live_site.py` 令 n_live 5→6 ⇒ default F6 FAIL(same=False)、sig F3 FAIL(diffs=['rp_live'])、**selftest_evidence F3+F6 FAIL（F6 即新发现的 len(rpc)==5）**、policy_binding rc=0 全绿（只读存档恒真）。B 删锚⇒n_live=4，selftest F6 FAIL 但 A2/A3/A29 仍 PASS（存档恒真分裂）。
+- 结论分层：观察=12 处钉死（实时1/存档11）、三处实时路径均误伤合法新增；推断=r216 按字面 `==5` 枚举，漏非字面全等对拍（r217）与另一契约的实时 `len(rpc)==5`（本轮）；未知=改后牙齿与同构非规模族漏网须另立题。修复三案 A 扩覆盖合并三处同口径 / B 收窄声明 / C 搁置登记，推荐 A 但**须拍板**，本轮不实施。
+- 报告：workspace `V6-r218-调用点规模判据全判据面普查-...-20261212.md`；X47 逐字命中 verdict 行。零产品改动、不报收益、不翻案 r216/r217、生产端到端真修复仍 0。
+
+- **收口读数（回填）**：归档提交见下（docs §232）。全量前 verify ok=true（三 repo boltons/more-itertools/attrs）；全量原参数 `141 pass/0 fail ok=true exit=0`、stderr 0、顶层 counts+ok，与 r217 最终态基线逐 run 对拍 140 脚本 `status/rc` **零差异**、`counts` 一致 ⇒ 零产品/判据改动无回归。CI run 与三档 job 读数见下方回填。⛔ 全量/CI 只证明无回归，不推翻 §232 只读取证裁决、不报收益、不翻案 r216/r217、生产端到端真修复仍 0。
