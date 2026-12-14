@@ -7940,7 +7940,7 @@ mi 的 `census_mi_40.json` 只有 **39** 行，而 `select_commits` 给 **40** �
 - 「分母不是 119」的准确说法：**120 个候选 / 119 个 census 读数**；
   173 说的「判据可写子集」实测 89 个，但普查按 120 全跑、把
   `no_criteria` 单列成格，比先筛掉更不容易丢信息。
-- 残留 ①：CI 上 C 组仍 SKIP（需 workflow scope 的 PAT，见 174）。
+- 残留 ①：CI 上骨架依赖型 C 组（C3/C4）仍设计性 SKIP（成因非「需 workflow scope PAT」——r214 证伪该归因：真实成因是易失骨架物证在 CI 干净 clone 不可复现，属未覆盖≠通过、已如实记账；「需 PAT」是另一件事——推 workflow 改动本身需该权限）。
 - 残留 ②：`9f4f31f` 未进 census 的原因仍未定位（174）。
 - 残留 ③：`changed_lines` 在 `probe_auto_unlock.py:68` 与
   `probe_upper_bound.py:78` **各有一份**（本轮核过逐字等价，口径无分歧，
@@ -8074,7 +8074,7 @@ out_of_reach 6 / in_reach 23`，判据侧**一条都没有**。
   （只差 1 个空行）、`select_commits` 的 src 正确、主循环三个 `continue`
   条件均不满足 ⇒ **来源仍未定位**，按「保留未知」记账。
 - 残留 ②：`changed_lines` 两处写入（175）；③ `n_unjson` 恒 0（本轮发现）；
-  ④ `unmatched` 4 条；⑤ CI 上 C 组 SKIP（需 workflow scope 的 PAT）；
+  ④ `unmatched` 4 条；⑤ CI 上骨架依赖型 C 组仍设计性 SKIP（成因非「需 PAT」，见 r214 订正）；
   ⑥ 166/167 的 boltons HEAD 零点未钉死。
 
 ═══ 七、下一步 ═══
