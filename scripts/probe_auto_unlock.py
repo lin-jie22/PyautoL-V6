@@ -294,7 +294,11 @@ def main() -> int:
                      "stage": verdict, "base_ok": res.base_ok,
                      "new_ok": res.new_ok, "found": res.found,
                      "full_pass": res.full_pass,
-                     "n_unjson": stx.get("n_gold_unjsonable", 0),
+                     #: r229：规范名优先、回退旧键（早退路径只有 `n_gold_unjsonable`）。
+                     #: 原 `stx.get("n_gold_unjsonable",0)` 在正常路径（L182-188 的别名
+                     #: dict 只有 `n_unserializable`）恒 0 = 量具假 0（r210）；真跑
+                     #: boltons 40 commit：错键 2/40、修后 19/40 非零。
+                     "n_unjson": stx.get("n_unserializable", stx.get("n_gold_unjsonable", 0)),
                      "n_gold_unresolved": stx.get("n_gold_unresolved", 0),
                      "n_gold_swapped": stx.get("n_gold_swapped", 0),
                      "desc": res.desc, "focus": str(res.focus),

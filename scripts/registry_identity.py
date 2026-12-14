@@ -91,6 +91,11 @@ TEST_DRIFT_LEGACY = {
     "tests/contract_inliner_relax_test.py": frozenset({
         "9c1f9c126055da0f30576e144ee0213804b52783e816d6f76cc986c7f3401792",
     }),
+    #: r229：修 `n_unjson` 错键改 probe_auto_unlock.py，criteria_gate_census
+    #: 存档 A2 实时逐字对拍该 hash；登记旧值作合法漂移（真篡改第三值仍红）。
+    "scripts/probe_auto_unlock.py": frozenset({
+        "ddd4c4aa58820aacd2406d5a51923c61d0f1fee9bfd13e28a6c88c3667e79fc1",
+    }),
     #: r175：r167 之后该契约已同步到 e2fabb41（历史 c7e965 仍在 git 留痕），
     #: 本轮改 D19 口径断言前移后存档值为 e2fabb41，登记当前存档值作合法漂移。
     "tests/contract_policy_binding_test.py": frozenset({

@@ -107,8 +107,23 @@ def legacy_mutate(source: str, which: int = 0,
 
 
 def _changed_lines(a: str, b: str):
-    d = difflib.unified_diff(a.splitlines(), b.splitlines(), n=0)
-    return [l for l in d if l[:1] in "+-" and not l.startswith(("---", "+++"))]
+    """⛔ 与产品两处（`probe_upper_bound.py` / `probe_auto_unlock.py`）同源：
+    都用 `SequenceMatcher(..., autojunk=False).get_opcodes()` 比改动行（161 的
+    教训：不能用整份文件比，作者顺手改的 docstring 会混进来）。r222 前本
+    helper 用 `unified_diff(n=0)`，与产品不同源；数据侧 16 行 FIXTURE 免疫
+    （autojunk 阈值 200 永不触发）⇒ 旧差异零判据影响，但口径统一后消除
+    「两份实现各说各话」的隐患（data-artifact-contract 第 76 条）。
+    返回形态保持 `list[str]`（去掉 tag），消费点 `len(ch)` 逐字不变。
+    """
+    la, lb = a.splitlines(), b.splitlines()
+    sm = difflib.SequenceMatcher(None, la, lb, autojunk=False)
+    out = []
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == "equal":
+            continue
+        out.extend(la[i1:i2])
+        out.extend(lb[j1:j2])
+    return out
 
 
 def _verdict(env, src: str, timeout: float = 10.0):
@@ -271,6 +286,34 @@ def main() -> int:
     #: ⛔ 反证：这条必须真的有牙 —— 若哪天有人去掉归一化，F1 必须红
     ck("F6 旧实现（ast.parse）确实吃 AST ⇒ F1 不是凭空要求",
        isinstance(ast.parse(tree), ast.Module))
+
+    print("\n== G 组：⛔ changed_lines 三处同源（r222 口径统一 + r229 反证）==")
+    #: 判据与被测同源（eval-standard-anchoring 契约⑥）：断言 helper 与产品
+    #: 两处都用 `autojunk=False` 的 SequenceMatcher，不再各写一份口径。
+    g_prod = []
+    for rel in ("scripts/probe_upper_bound.py", "scripts/probe_auto_unlock.py"):
+        srcp = (ROOT / rel).read_text(encoding="utf-8")
+        g_prod.append(("SequenceMatcher" in srcp and "autojunk=False" in srcp))
+    ck("G1 ⛔ 产品两处都走 SequenceMatcher(autojunk=False)",
+       all(g_prod), str(g_prod))
+    g_helper = (ROOT / "tests" / "contract_mutate_render_test.py").read_text(
+        encoding="utf-8")
+    #: 断言行为（真调用）不断言注释：注释里保留「unified_diff」作为旧写法
+    #: 的证物，不能据此判红（eval-standard-anchoring 契约⑥）。
+    ck("G2 ⛔ helper 同源：真调用 SequenceMatcher(..., autojunk=False)",
+       "difflib.SequenceMatcher(None, la, lb, autojunk=False)" in g_helper)
+    #: 反证组：autojunk 阈值 200 触发的样本上，开/关 autojunk 行数必须不同
+    #: ⇒ G1/G2 钉的 autojunk=False 不是死参数（构造必然≠证据：真注入才作数）。
+    a = "x = 1\n" * 200 + "MARK = 1\n" + "tail\n" * 5
+    b = "x = 1\n" * 200 + "MARK = 2\n" + "tail\n" * 5
+    def _autojunk_on(x, y):
+        lx, ly = x.splitlines(), y.splitlines()
+        sm = difflib.SequenceMatcher(None, lx, ly)   # 默认 autojunk=True
+        return [(t, lx[i1:i2], ly[j1:j2])
+                for t, i1, i2, j1, j2 in sm.get_opcodes() if t != "equal"]
+    ck("G3 ⛔ 反证：超长重复样本上 autojunk 开/关结果不同（有牙）",
+       len(_autojunk_on(a, b)) != 2 and len(_changed_lines(a, b)) == 2,
+       f"on={len(_autojunk_on(a, b))} off={len(_changed_lines(a, b))}")
 
     print("=" * 74)
     if FAILS:
