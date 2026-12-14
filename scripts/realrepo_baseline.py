@@ -93,9 +93,8 @@ def is_subsequence(small: Sequence[str], big: Sequence[str]) -> bool:
 
     ⛔ 两本账要分开记、分开报：`select_commits` 给的是 40 个**候选**，
        `census_*.json` 给的是探针**跑完**的行数。`probe_auto_unlock` 主循环
-       在 `sha^:src` 读不到 / buggy==fixed 时会 `continue` ⇒ 实测
-       more-itertools 是 40 选 39（`9f4f31f` 被跳过）。把两本账合并成
-       一个布尔，就会在「候选池变了」和「探针跳过一条」之间分不清。
+       在 `sha^:src` 读不到 / buggy==fixed 时会 `continue`（一般情形）；但 more-itertools 的 40 选 39 缺口 `9f4f31f` **并非**由此跳过——r212 实证当前代码零复现（读得到、buggy≠fixed、单跑正常产出 stage 行），成因不可考（原 .git 已毁、head 为推断值），标未知不编原因。
+       把两本账合并成一个布尔，就会在「候选池变了」和「探针跳过一条」之间分不清。
     """
     it = iter(big)
     return all(any(x == y for x in it) for y in small)
