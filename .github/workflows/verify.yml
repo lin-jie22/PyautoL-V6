@@ -47,9 +47,16 @@ jobs:
         with:
           node-version: "22"
 
-      #: ⛔ 不装任何第三方包：这个仓库是 stdlib only，而"零依赖"由
-      #:    `contract_packaging_test.py` 静态守着 —— 在 CI 里 pip install
-      #:    一圈，恰好会把那条判据的意义抹掉。
+      #: r246 破铁律（用户拍板）：此处**破的是 CI 层声明**「不装任何第三方包」，
+      #:    ⛔ 不是产品零依赖机器判据 —— 后者仍由 `contract_packaging_test.py`
+      #:    A 组静态守着（只扫 aether/ 包内 import + pyproject dependencies）。
+      #:    装的是**取证 runner 工具** pytest/hypothesis，不进 aether/、不进
+      #:    pyproject、不进产品运行时依赖链。实测装后 A1/A2/A3 仍全绿。
+      #:    r245 取证：零依赖 host 上真跑对拍三仓全 collect_error / f2p=0
+      #:    ⇒ 真跑层在 CI 取不到；破此声明才让真跑闸有牙。
+      - name: 装真跑闸依赖（取证 runner 工具，非产品依赖）
+        run: python -m pip install 'pytest>=8' 'hypothesis>=6'
+
       - name: 版本与账本格式（入口同源）
         run: python -m aether --version
 
@@ -73,6 +80,37 @@ jobs:
               exit 1
             fi
           done
+
+      #: r246 真跑闸（破铁律取到的东西）：三仓真实 bug/fix 双版对拍，落 verdict。
+      #: ⛔ runner 用绝对路径（`$PY -m pytest`）：
+      #:    `verify_real_test_pair.py` 内 `_run_pytest` 把 env PATH 覆盖成
+      #:    /usr/bin:/bin:/usr/local/bin —— runner 若写裸 `python -m pytest`
+      #:    会解析到系统 python（无 pytest）⇒ 假 collect_error（r245 陷阱同族）。
+      #:    前置验证也是用绝对路径 `/tmp/v6_r239_venv/bin/python -m pytest` 取的 24/28。
+      #: ⛔ verdict origin 恒 real_test_pair，不报生产收益（真修复仍 0）。
+      - name: 真跑对拍三仓（verdict 落盘）
+        run: |
+          set -e
+          PY="$(python -c 'import sys; print(sys.executable)')"
+          #: limit 逐仓钉死为前置验证口径（产物 n=6/10/12 ⇒ f2p 6/7/11、err 0/1/0）；
+          #: 统一用大 limit 会漂移读数，让闸在不同口径上判（契约①尺子不可变）。
+          for spec in "boltons:boltons/:6" "attrs:src/attr/:10" "more-itertools:more_itertools/:12"; do
+            repo="${spec%%:*}"
+            rest="${spec#*:}"
+            subdir="${rest%%:*}"
+            limit="${rest#*:}"
+            python scripts/verify_real_test_pair.py \
+              --repo "/tmp/realrepo/$repo" --subdir "$subdir" \
+              --limit "$limit" --runner "$PY -m pytest" \
+              --out "/tmp/realpair_$repo.json"
+          done
+
+      #: ⛔ 恒绿假闸防护：`verify_real_test_pair.py` 的 main() 恒 return 0，
+      #:    直接接 CI 即使全 collect_error 也绿。gate 读 verdict 的 n_f2p/
+      #:    n_error/n_candidates 决定退出码（方案 A：每仓 f2p>=1、err<=2），
+      #:    计数打在「真跑完了」，不打在「脚本启动了 / runner 解析到了」。
+      - name: 真跑闸（方案 A，退出码即闸）
+        run: python scripts/gate_real_test_pair.py --verdicts /tmp/realpair_*.json
 
       #: 全量验收：40+ 份契约 × 两种模式 + 跨语言一致性
       #: ⛔ 输出必须同时落盘（`tee`）：下一步要在失败时把摘要翻成 annotation。
