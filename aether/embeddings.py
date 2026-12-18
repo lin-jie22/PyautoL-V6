@@ -103,10 +103,21 @@ def _no_proxy_opener():
     return urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
-def _post_json(url: str, body: Dict[str, Any], timeout: float) -> Dict[str, Any]:
+def _post_json(url: str, body: Dict[str, Any], timeout: float,
+               token: str = "") -> Dict[str, Any]:
+    """发一个 JSON POST。
+
+    ⛔ `token` 是**可选**的：不传时请求头逐字保持原来的
+       `{"Content-Type": "application/json"}`（离线/零依赖/无鉴权端点
+       的行为完全不变）；只有显式传入才加 `Authorization: Bearer`。
+       这正是 `V6_EMB_API_KEY` 那条死配置缺口的修法——读入的 key
+       现在真的走到了请求头，而不是只存在 `self.api_key` 里。
+    """
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(
-        url, data=json.dumps(body).encode("utf-8"),
-        headers={"Content-Type": "application/json"})
+        url, data=json.dumps(body).encode("utf-8"), headers=headers)
     with _no_proxy_opener().open(req, timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8"))
 
@@ -209,7 +220,8 @@ class HTTPEmbedder:
         try:
             data = _post_json(
                 self.base_url.rstrip("/") + "/embeddings",
-                {"model": self.model, "input": ["probe"]}, self.timeout)
+                {"model": self.model, "input": ["probe"]}, self.timeout,
+                token=self.api_key)
         except Exception as e:  # noqa: BLE001
             return False, f"{type(e).__name__}: {e}"
         vecs = data.get("data")
@@ -225,7 +237,8 @@ class HTTPEmbedder:
         if not self._dim:
             raise RuntimeError("HTTPEmbedder 未探测（先 probe()）")
         data = _post_json(self.base_url.rstrip("/") + "/embeddings",
-                          {"model": self.model, "input": texts}, self.timeout)
+                          {"model": self.model, "input": texts}, self.timeout,
+                          token=self.api_key)
         rows = sorted(data.get("data", []), key=lambda r: r.get("index", 0))
         if len(rows) != len(texts):
             raise RuntimeError("嵌入数量不符")

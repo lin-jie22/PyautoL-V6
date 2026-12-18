@@ -77,8 +77,9 @@ $PY -m aether.serve --api-token $TOKEN  # 非本机部署必须带上
 # 环境变量：全部**可选**（不给就离线跑，这是设计不是妥协）。
 # ⛔ 变量清单与代码**同源**：`contract_env_docs_test.py` 会把 `aether/` 里
 #    出现的每个 V6_* 与 .env.example 逐个对照（漏一个就转红）。样例见
-#    `.env.example`，其中如实标注了一个**已知缺口**：V6_EMB_API_KEY
-#    被读入后没有被任何地方使用（嵌入端点若需鉴权会静默 401）。
+#    `.env.example`。注：V6_EMB_API_KEY 曾是被读入却不使用的死配置
+#    （r251 已修：现在真作为 Bearer 头发给嵌入端点，由
+#    `contract_embed_auth_test.py` 抓真实请求头守住）。
 cp .env.example .env.my && $EDITOR .env.my   # 例：填入 LLM / 嵌入端点
 
 # 发布与变更

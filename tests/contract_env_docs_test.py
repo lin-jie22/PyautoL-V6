@@ -10,7 +10,10 @@ V6 有 12 个 `V6_*` 环境变量，而它们在 README / `docs/` 里 **0 命中
   · `V6_EMB_API_KEY`（`embeddings.py`）被读入 `self.api_key` 之后
     **全文件再无使用** —— `_post_json` 只发 `Content-Type`、不带
     `Authorization`。若嵌入端点需要鉴权，会静默 401/失败，
-    而"我配了 key"给了假的安心感。
+   而"我配了 key"给了假的安心感。
+    ✅ r251 已修：key 现在作为 Bearer 头发出（probe/embed 两路），
+       由 `contract_embed_auth_test.py` 抓真实请求头 + 本文件 D2 静态双守；
+       此段保留为缺口发现的历史证物，不是当前状态。
 
 一个变量只在代码里出现、不在文档里出现，就等于**没人会知道它存在**，
 也就没人会发现它没生效。所以这条要机器守。
@@ -122,8 +125,38 @@ def main() -> int:
                                        "store.", "json.dumps")):
                 bad.append(f"{p.name}:{i}")
     ck("D1 没有把 api_key 写进账本/日志/打印的代码行", not bad, str(bad[:5]))
-    ck("D2 凭据确实被用上了（否则是死配置 —— 见 V6_EMB_API_KEY 的已知缺口）",
-       True, "该项由 README 如实标注，不在本契约硬判（避免把已知缺口当恒真）")
+    #: D2 ⛔ 从"恒真占位"升级为**真实静态判据**（r251 修复 V6_EMB_API_KEY
+    #:    死配置缺口）：光读入不算，必须真的传到请求层。用 AST 而非裸
+    #:    字符串，避免注释里的讨论文字造成假绿。
+    import ast
+    _esrc = (ROOT / "aether" / "embeddings.py").read_text(encoding="utf-8")
+    _etree = ast.parse(_esrc)
+    _fn = next((n for n in _etree.body
+                if isinstance(n, ast.FunctionDef) and n.name == "_post_json"), None)
+    _has_token = _fn is not None and any(a.arg == "token" for a in _fn.args.args)
+    _uses_token = _fn is not None and any(
+        isinstance(n, ast.Assign) and "Authorization" in ast.unparse(n)
+        for n in ast.walk(_fn))
+    _cls = next((n for n in _etree.body
+                 if isinstance(n, ast.ClassDef) and n.name == "HTTPEmbedder"), None)
+    _passes_key = _cls is not None and any(
+        isinstance(n, ast.Call) and any(k.arg == "token" for k in n.keywords)
+        for m in _cls.body if isinstance(m, ast.FunctionDef)
+        for n in ast.walk(m))
+    ck("D2 凭据确实被用上了（key 传到 _post_json 请求头，非死配置）",
+       _has_token and _uses_token and _passes_key,
+       f"token_param={_has_token} header={_uses_token} passed={_passes_key}")
+    #: D2 反证：旧实现（只读入不传 token）必须让这条判据转红 —— 非恒真
+    _old_src = _esrc.replace("token=self.api_key", "")
+    _old_tree = ast.parse(_old_src)
+    _old_cls = next((n for n in _old_tree.body
+                     if isinstance(n, ast.ClassDef) and n.name == "HTTPEmbedder"), None)
+    _old_passes = _old_cls is not None and any(
+        isinstance(n, ast.Call) and any(k.arg == "token" for k in n.keywords)
+        for m in _old_cls.body if isinstance(m, ast.FunctionDef)
+        for n in ast.walk(m))
+    ck("D2b 反证：撤掉 token 传参 ⇒ D2 转红（断言不是死代码）",
+       not _old_passes)
 
     print("\n" + "=" * 60)
     if FAILS:
