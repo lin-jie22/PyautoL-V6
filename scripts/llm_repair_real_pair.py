@@ -1,0 +1,280 @@
+#!/usr/bin/env python3
+"""r248（用户拍板：独立脚本 + 脚本层取证 + 一次做多样本）：LLM 候选生成器。
+
+⛔ 定位（口径②）：**换候选生成器**——LLM 生成真仓 bug commit 的修复补丁，
+   复用 r246 外部 pytest 闸裁定 fail→pass。归属恒 `llm_search_on_real_pair`，
+   不升 `real_auto_fix`、不叫「V6 自动修复」、不报生产端到端收益、不接 evolve
+   默认链、不碰产品 aether/、不放宽 spec_extract 形态门。
+
+⛔ 为什么独立脚本（不接 r179 generate-f2p）：r179 是**判据生成器**（产出测试，
+   origin=llm_generated，内嵌 runner 吃 dict，与真仓 pytest 不兼容，r243 已证），
+   本脚本是**修复生成器**（产出源码补丁）；两者正交。对称 r242/r246 脚本层落地。
+
+⛔ 判据同源：全部 import `verify_real_test_pair` 的 _export_tree/_run_pytest/
+   _classify_pair/_env_extra_for（skill 契约⑥，不另写判据）。测试文件恒取自真实
+   commit（git show <sha>:<test>），LLM 只改源码片段 ⇒ 尺子不被被测者改写（契约①）。
+
+用法（单样本）：
+    python3 scripts/llm_repair_real_pair.py --repo /tmp/realrepo/boltons \
+      --sha f5f5cd8 --src boltons/iterutils.py --test tests/test_iterutils.py \
+      --runner "/abs/python -m pytest" --out /tmp/llmrepair_f5f5cd8.json
+用法（多样本 manifest，JSON list of {repo,sha,src,test}）：
+    python3 scripts/llm_repair_real_pair.py --manifest /tmp/samples.json \
+      --runner "/abs/python -m pytest" --out /tmp/llmrepair_batch.json
+
+provider 由 --model 构造 OllamaProvider；契约测试注入 StubProvider 不真调 LLM。
+"""
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import re
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+
+def _load(name: str, rel: str):
+    spec = importlib.util.spec_from_file_location(name, ROOT / rel)
+    mod = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
+    spec.loader.exec_module(mod)  # type: ignore[union-attr]
+    return mod
+
+
+#: ⛔ 同源 import r246 判据（不复制、不重写）
+vrp = _load("vrp_llmrepair", "scripts/verify_real_test_pair.py")
+_export_tree = vrp._export_tree
+_run_pytest = vrp._run_pytest
+_classify_pair = vrp._classify_pair
+_env_extra_for = vrp._env_extra_for
+
+ORIGIN = "llm_search_on_real_pair"          # ⛔ 硬编码，不可升 real_auto_fix
+FORBIDDEN_ORIGINS = ("real_auto_fix", "synthetic", "human")
+SYSTEM = "你是资深 Python 工程师。只输出修复后的 Python 代码，不输出解释、markdown 或代码块标记。"
+
+
+def git(repo: Path, *args: str) -> str:
+    import subprocess
+    p = subprocess.run(["git", "-C", str(repo), *args],
+                       capture_output=True, text=True)
+    if p.returncode != 0:
+        raise RuntimeError(f"git {' '.join(args)} failed: {p.stderr[:200]}")
+    return p.stdout
+
+
+def is_merge(repo: Path, sha: str) -> bool:
+    return len(git(repo, "show", "-s", "--format=%P", sha).strip().split()) > 1
+
+
+def issue_of(repo: Path, sha: str) -> str:
+    """真实 commit message（人类 issue，不泄漏 fix diff）。merge 无描述 ⇒ 空。"""
+    return git(repo, "show", "-s", "--format=%B", sha).strip()
+
+
+def locate_target(bug_src: str, fix_src: str, sha_src_hint: str = "") -> str:
+    """从 bug/fix 首个差异行向上找最近的 def/class，返回其完整定义片段。
+
+    ⛔ 保守：定位不到（差异在模块级/多函数）⇒ 返回空串，调用方标记片段不可用
+       （归位从宽、判据从严：不伪造片段、不外推边界外形态）。
+    """
+    bl, fl = bug_src.splitlines(), fix_src.splitlines()
+    idx = -1
+    for i in range(min(len(bl), len(fl))):
+        if bl[i] != fl[i]:
+            idx = i
+            break
+    if idx < 0:
+        return ""
+    # 从差异行向上找最近的 def/class 定义行（含 async def）
+    pat = re.compile(r"^(\s*)(?:async\s+)?(def|class)\s+\w+")
+    start = -1
+    for j in range(idx, -1, -1):
+        if pat.match(bl[j]):
+            start = j
+            break
+    if start < 0:
+        return ""
+    # 向下找同缩进或更浅的非空非注释行 = 定义结束
+    indent = len(bl[start]) - len(bl[start].lstrip())
+    end = len(bl)
+    for j in range(start + 1, len(bl)):
+        line = bl[j]
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        cur = len(line) - len(line.lstrip())
+        if cur <= indent:
+            end = j
+            break
+    snippet = "\n".join(bl[start:end])
+    return snippet if ("def " in snippet or "class " in snippet) else ""
+
+
+def build_prompt(issue: str, snippet: str) -> str:
+    return f"""下面是一个 Python 函数/类定义，存在一个 bug。请修复它。
+
+=== issue 描述 ===
+{issue}
+
+=== 有 bug 的代码片段 ===
+{snippet}
+
+只输出修复后的完整代码片段（从 def/class 行到该定义末尾），其余逐字保持不变。
+不要输出解释、markdown 或代码块标记。"""
+
+
+def repair_one(repo: Path, sha: str, src: str, test: str, runner: str,
+               provider: Any, *, timeout_s: float = 300.0) -> Dict[str, Any]:
+    """单样本：取真仓 → LLM 生成 → 同源判据对拍 → verdict（含反证）。"""
+    rec: Dict[str, Any] = {"repo": str(repo), "sha": sha, "src": src,
+                           "test": test, "origin": ORIGIN,
+                           "claim": "LLM生成补丁+外部pytest闸裁定；非V6自动修复；不报生产收益"}
+    try:
+        if is_merge(repo, sha):
+            rec.update(verdict="unavailable", reason="merge_commit_no_issue")
+            return rec
+        bug_src = git(repo, "show", f"{sha}^:{src}")
+        fix_src = git(repo, "show", f"{sha}:{src}")
+        test_src = git(repo, "show", f"{sha}:{test}")     # ⛔ 尺子：真实测试，LLM 永不碰
+        issue = issue_of(repo, sha)
+        if not issue:
+            rec.update(verdict="unavailable", reason="no_issue_description")
+            return rec
+        snippet = locate_target(bug_src, fix_src)
+        rec["snippet_lines"] = len(snippet.splitlines()) if snippet else 0
+        if not snippet:
+            rec.update(verdict="unavailable", reason="target_unlocalized")
+            return rec
+    except Exception as exc:                                # noqa: BLE001
+        rec.update(verdict="unavailable", reason="source_error:" + type(exc).__name__)
+        return rec
+
+    # ① LLM 供给（异常显式记账，不静默吞）
+    try:
+        out = provider.complete(build_prompt(issue, snippet),
+                                system=SYSTEM, max_tokens=1200, temperature=0)
+        rec["llm_chars"] = len(out)
+    except Exception as exc:                                # noqa: BLE001
+        rec.update(verdict="NO_GO", reason="llm_supply_failed:" + type(exc).__name__,
+                   llm_supply_error=str(exc)[:200])
+        return rec
+
+    # ② fail-closed 形态校验：必须是代码片段、且含 def/class
+    shape_ok = ("def " in out or "class " in out) and out.strip() != snippet.strip()
+    rec["llm_shape_ok"] = bool(shape_ok)
+    if not shape_ok:
+        rec.update(verdict="NO_GO", reason="llm_shape_failed")
+        return rec
+    candidate_src = bug_src.replace(snippet, out)
+    rec["llm_full_replaced"] = (candidate_src != bug_src)
+    if not rec["llm_full_replaced"]:
+        rec.update(verdict="NO_GO", reason="no_source_change")
+        return rec
+
+    # ③ 同源判据：完整树 + 外部 pytest 双版对拍（两棵树写同一个 test_src）
+    verdict, reason = _pair_verdict(repo, sha, src, test, bug_src, candidate_src,
+                                    test_src, runner)
+    rec["llm_candidate"] = {"verdict": verdict, "reason": reason}
+    # ④ 正对照：人类 fix 必须 f2p
+    pos_v, pos_r = _pair_verdict(repo, sha, src, test, bug_src, fix_src,
+                                 test_src, runner)
+    rec["positive_human_fix"] = {"verdict": pos_v, "reason": pos_r}
+    # ⑤ 反证1 恒等补丁必须 not_f2p
+    noop_v, noop_r = _pair_verdict(repo, sha, src, test, bug_src, bug_src,
+                                   test_src, runner)
+    rec["falsifications"] = {
+        "noop_patch": noop_v,
+        "noop_rejected": noop_v != "fail_to_pass",
+        "test_from_real_commit": True,      # test_src 恒 git show，LLM 只改 src
+        "origin_locked": ORIGIN == "llm_search_on_real_pair",
+    }
+    ok = (pos_v == "fail_to_pass" and verdict == "fail_to_pass"
+          and rec["falsifications"]["noop_rejected"])
+    rec.update(verdict="GO" if ok else "NO_GO",
+               reason=("LLM修复经r246闸fail→pass" if ok else
+                       ("正对照失败=判据/环境无效" if pos_v != "fail_to_pass" else
+                        f"LLM候选={verdict}:{reason}")))
+    return rec
+
+
+def _pair_verdict(repo: Path, sha: str, src: str, test: str,
+                  bug_src: str, cand_src: str, test_src: str,
+                  runner: str) -> Tuple[str, str]:
+    """复用 r246 同源：完整树 + 绝对 runner + env 隔离 + _classify_pair。"""
+    with tempfile.TemporaryDirectory(prefix="r248_pair_") as td:
+        work = Path(td)
+        bug_tree, fix_tree = work / "bug", work / "fix"
+        if not _export_tree(repo, f"{sha}^", bug_tree):
+            return "source_unavailable", "bug_tree_export_failed"
+        if not _export_tree(repo, sha, fix_tree):
+            return "source_unavailable", "fix_tree_export_failed"
+        for tree, code in ((bug_tree, bug_src), (fix_tree, cand_src)):
+            (tree / src).write_text(code, encoding="utf-8")
+            (tree / test).write_text(test_src, encoding="utf-8")
+        # ⛔ subdir 必须传完整 src 路径（如 src/attr/_make.py）：_env_extra_for
+        #    判 startswith("src/")，只传首段 "src" 会漏 PYTHONPATH ⇒ attrs 假
+        #    collect_error（r248 多样本实测 4 样本踩坑，r242 D5 同族）。
+        subdir = src if src.startswith("src/") else ""
+        eb = _env_extra_for(subdir, bug_tree)
+        ef = _env_extra_for(subdir, fix_tree)
+        b = _run_pytest(runner, bug_tree, test, env_extra=eb)
+        f = _run_pytest(runner, fix_tree, test, env_extra=ef)
+        return _classify_pair(b, f,
+                              bug_src_ok=not b.get("collect_err"),
+                              fix_src_ok=not f.get("collect_err"))
+
+
+def make_provider(model: str) -> Any:
+    from aether.providers import OllamaProvider
+    return OllamaProvider(model=model or "qwen2.5:14b", think=False, timeout=300)
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--repo", default="")
+    ap.add_argument("--sha", default="")
+    ap.add_argument("--src", default="")
+    ap.add_argument("--test", default="")
+    ap.add_argument("--manifest", default="", help="JSON list: [{repo,sha,src,test},...]")
+    ap.add_argument("--model", default="qwen2.5:14b")
+    ap.add_argument("--runner", default="python3 -m pytest")
+    ap.add_argument("--out", default="")
+    args = ap.parse_args(argv)
+
+    if args.manifest:
+        samples = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
+    elif args.repo and args.sha and args.src and args.test:
+        samples = [{"repo": args.repo, "sha": args.sha,
+                    "src": args.src, "test": args.test}]
+    else:
+        ap.error("need either --manifest or --repo/--sha/--src/--test")
+
+    provider = make_provider(args.model)
+    results: List[Dict[str, Any]] = []
+    for s in samples:
+        rec = repair_one(Path(s["repo"]), s["sha"], s["src"], s["test"],
+                         args.runner, provider)
+        rec["sample"] = s
+        results.append(rec)
+        print(f"[{s['sha'][:8]}] {rec['verdict']}: {rec.get('reason','')}", flush=True)
+
+    n_go = sum(1 for r in results if r["verdict"] == "GO")
+    report = {"tool": "llm_repair_real_pair", "origin": ORIGIN,
+              "model": args.model, "n_samples": len(results), "n_go": n_go,
+              "claim": "LLM生成补丁+外部pytest闸裁定；非V6自动修复；不报生产收益",
+              "results": results}
+    text = json.dumps(report, ensure_ascii=False, indent=2)
+    if args.out:
+        Path(args.out).write_text(text, encoding="utf-8")
+    else:
+        print(text)
+    print(f"\n=== {n_go}/{len(results)} GO ===", flush=True)
+    return 0            # ⛔ 取证工具：退出码不参与判据（同 r242）
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
