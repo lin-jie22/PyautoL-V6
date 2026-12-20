@@ -162,6 +162,56 @@ ck("D5 去闸事故版令恒败→假 f2p（证明断言非死代码）",
 ck("E1 f2p 判据真触发 ≥1", v_f2p == "fail_to_pass")
 ck("E2 not_f2p 判据真触发 ≥1", v_noop == "not_f2p")
 
+# ---------- R. r255 多采样 pass@k（skill 契约⑥：新增判据必反证非恒真）----------
+ck("R1 pass@k 全败不命中", m._pass_at_k(
+    [{"verdict": "not_f2p"}, {"verdict": "NO_GO"}]) == (False, -1))
+ck("R2 pass@k 任一命中返回首次下标", m._pass_at_k(
+    [{"verdict": "not_f2p"}, {"verdict": "fail_to_pass"},
+     {"verdict": "fail_to_pass"}]) == (True, 1))
+ck("R3 pass@k 不认派生态 verdict（只认 fail_to_pass 字面）", m._pass_at_k(
+    [{"verdict": "GO"}, {"verdict": "NO_GO"}]) == (False, -1))
+
+# R4 反证：合成事故版令聚合恒真（any→True），确认 R1 断言转红
+accident_src = src.replace(
+    '        if t.get("verdict") == "fail_to_pass":\n            return True, i',
+    '        if True:\n            return True, i', 1)
+assert accident_src != src, "R4 反证注入失败"
+ns_r: Dict[str, Any] = {"__file__": str(ROOT / "scripts/llm_repair_real_pair.py")}
+exec(compile(accident_src, "<accident_r255>", "exec"), ns_r)
+acc_pak = ns_r["_pass_at_k"]([{"verdict": "not_f2p"}])
+ck("R4 反证恒真事故版令全败误命中（证明聚合非死代码）",
+   acc_pak == (True, 0) and m._pass_at_k([{"verdict": "not_f2p"}]) == (False, -1),
+   f"accident={acc_pak}")
+
+# R5 CLI 参数：存在且默认基线一致（n=1 / temperature=0）
+main_src = _func_src(src, "main")
+ck("R5a --samples 默认1（基线口径）",
+   '"--samples", type=int, default=1' in main_src)
+ck("R5b --temperature 默认0（基线口径）",
+   '"--temperature", type=float, default=0.0' in main_src)
+ck("R5c repair_one 默认 n_samples=1/temperature=0",
+   "n_samples: int = 1" in _func_src(src, "repair_one")
+   and "temperature: float = 0.0" in _func_src(src, "repair_one"))
+
+# R6 多采样 trial 结构与报告字段（静态断言，不改产品行为）
+repair_src2 = _func_src(src, "repair_one")
+ck("R6a 每采样独立 trial 列表", "trials: List[Dict[str, Any]] = []" in repair_src2
+   and "for _i in range(n)" in repair_src2 and "trials.append(t)" in repair_src2)
+ck("R6b 正对照/noop 只跑一次（在 trial 循环外）",
+   repair_src2.count("_pair_verdict(repo, sha, src, test, bug_src, fix_src") == 1
+   and repair_src2.count("_pair_verdict(repo, sha, src, test, bug_src, bug_src") == 1)
+ck("R6c pass@k 走同源纯函数 _pass_at_k",
+   "_pass_at_k(trials)" in repair_src2
+   and "t.get(\"verdict\") == \"fail_to_pass\"" in _func_src(src, "_pass_at_k"))
+ck("R6d 报告记 samples_per_prompt/temperature/n_pass_at_k",
+   all(k in main_src for k in ("samples_per_prompt", "temperature", "n_pass_at_k")))
+
+# R7 判据不改：同源 import 与 origin 在多采样路径仍未变
+ck("R7a origin 仍硬编码（report 用 ORIGIN 常量）",
+   '"origin": ORIGIN' in main_src and m.ORIGIN == "llm_search_on_real_pair")
+ck("R7b 测试仍恒取自真实 commit（多采样不碰 test_src）",
+   "git(repo, \"show\", f\"{sha}:{test}\")" in repair_src2)
+
 print("=" * 60)
 print(f"TOTAL {N_CHECK} | PASS {N_CHECK-len(FAILS)} | FAIL {len(FAILS)}")
 if FAILS:
