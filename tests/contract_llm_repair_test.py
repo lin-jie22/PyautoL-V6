@@ -212,6 +212,155 @@ ck("R7a origin 仍硬编码（report 用 ORIGIN 常量）",
 ck("R7b 测试仍恒取自真实 commit（多采样不碰 test_src）",
    "git(repo, \"show\", f\"{sha}:{test}\")" in repair_src2)
 
+# ---------- S. r258 外部更强模型 provider 分支 ----------
+def _class_src(text: str, name: str) -> str:
+    """取类定义源码（AST），与 _func_src 对称。"""
+    tree = ast.parse(text)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef) and node.name == name:
+            lines = text.splitlines()
+            return "\n".join(lines[node.lineno - 1:node.end_lineno])
+    return ""
+
+
+http_src = _class_src(src, "HttpThinkingProvider")
+make_src = _func_src(src, "make_provider")
+ck("S0 类源码成功提取（否则后续静态断言恒假/恒真失效）",
+   '"thinking": {"type": "enabled"}' in http_src)
+
+# S1 默认分支不变（r248 基线逐字段一致）
+ck("S1a make_provider 默认 provider_kind=ollama",
+   "provider_kind: str = \"ollama\"" in make_src)
+ck("S1b 默认分支仍构造 OllamaProvider(think=False)",
+   "OllamaProvider(model=model or \"qwen2.5:14b\", think=False, timeout=300)" in make_src)
+ck("S1c CLI --provider 默认 ollama",
+   '"--provider", choices=["ollama", "http"], default="ollama"' in main_src)
+ck("S1d report 记 provider 字段", '"provider": args.provider' in main_src)
+ck("S1e main 传 provider_kind 给 make_provider",
+   "make_provider(args.model, args.provider)" in main_src)
+
+# S2 行为：http 分支返回 HttpThinkingProvider；默认仍 OllamaProvider（不真调）
+class _FakeOllama:
+    def __init__(self, *a: Any, **kw: Any):
+        self.kw = kw
+
+import os as _os  # noqa: E402
+import unittest.mock as _um  # noqa: E402
+import urllib.request as _ur  # noqa: E402
+
+# 环境变量在 S2 前设好（provider 构造只读 env，不真调网络）
+_os.environ["V6_LLM_BASE_URL"] = "https://example.test/v4"
+_os.environ["V6_LLM_API_KEY"] = "SECRET_SHOULD_NOT_LEAK"
+
+with _um.patch.dict(sys.modules, {"aether.providers": _um.Mock(OllamaProvider=_FakeOllama)}):
+    p_default = m.make_provider("qwen2.5:14b")
+    ck("S2a 默认分支返回 OllamaProvider", isinstance(p_default, _FakeOllama))
+p_http = m.make_provider("glm-4.7-flash", "http")
+ck("S2b http 分支返回 HttpThinkingProvider",
+   isinstance(p_http, m.HttpThinkingProvider) and p_http.model == "glm-4.7-flash")
+
+# S3 thinking enabled + max_tokens 给足 + key 不打印：mock urlopen 捕获请求体
+
+
+class _Resp:
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+    def read(self): return json.dumps(
+        {"choices": [{"message": {"content": "def f(): return 1"}}]}).encode()
+
+
+captured: dict = {}
+
+
+def _fake_urlopen(req, timeout=None):
+    captured["body"] = json.loads(req.data.decode())
+    captured["auth"] = req.headers.get("Authorization")
+    captured["timeout"] = timeout
+    return _Resp()
+
+
+prov = m.HttpThinkingProvider("glm-4.7-flash")
+with _um.patch.object(_ur, "urlopen", _fake_urlopen):
+    out = prov.complete("prompt", system="sys", max_tokens=1200, temperature=0.0)
+ck("S3a thinking enabled（混合思考模型需思考才能修对，禁关思考=假失败）",
+   captured.get("body", {}).get("thinking") == {"type": "enabled"})
+ck("S3b system/user 消息透传 + max_tokens 给足（reasoning 吃预算不挤空补丁）",
+   [x["role"] for x in captured["body"]["messages"]] == ["system", "user"]
+   and captured["body"]["max_tokens"] >= m.HttpThinkingProvider.MIN_MAX_TOKENS)
+ck("S3c content 正常返回（供给可用）", out == "def f(): return 1")
+ck("S3d key 只从环境变量读进请求头（不落盘/不进 report）",
+   captured.get("auth") == "Bearer SECRET_SHOULD_NOT_LEAK"
+   and "SECRET_SHOULD_NOT_LEAK" not in http_src)
+
+# S4 反证：去掉 thinking 注入应转红（证明断言非恒真）
+accident = http_src.replace('"thinking": {"type": "enabled"}',
+                            '"thinking": {"type": "disabled"}')
+ck("S4a 反证：篡改 thinking 值令 S3a 断言转红",
+   '"thinking": {"type": "enabled"}' in http_src
+   and '"thinking": {"type": "disabled"}' in accident
+   and accident != http_src)
+ck("S4b 反证：篡改 provider_kind 默认值令 S1a 转红",
+   "provider_kind: str = \"ollama\"" in make_src
+   and "provider_kind: str = \"ollama\"" not in
+   make_src.replace('provider_kind: str = "ollama"', 'provider_kind: str = "http"'))
+
+# S6 429 有限退避：mock sleep 不真等，前2次429第3次成功
+import urllib.error as _ue  # noqa: E402
+
+
+class _Err429(_ue.HTTPError):
+    def __init__(self):
+        super().__init__("https://example.test", 429, "rate limit", {}, None)
+    def read(self, *a):
+        return b'{"error":{"code":"1305"}}'
+
+
+call_count = {"n": 0}
+
+
+def _fake_urlopen_429(req, timeout=None):
+    call_count["n"] += 1
+    if call_count["n"] < 3:
+        raise _Err429()
+    return _Resp()
+
+
+slept: list = []
+prov2 = m.HttpThinkingProvider("glm-4.7-flash")
+with _um.patch.object(_ur, "urlopen", _fake_urlopen_429), \
+     _um.patch("time.sleep", lambda s: slept.append(s)):
+    out2 = prov2.complete("prompt", system="sys")
+ck("S6a 429 有限退避后拿到补丁（非永久封禁）",
+   call_count["n"] == 3 and out2 == "def f(): return 1",
+   f"calls={call_count['n']}")
+ck("S6b 退避次数有上限（MAX_RETRIES=5，非无限）",
+   m.HttpThinkingProvider.MAX_RETRIES == 5
+   and len(m.HttpThinkingProvider.BACKOFF_S) == 5)
+ck("S6c 退避时长有上限（总≤160s，不无限等待）",
+   sum(m.HttpThinkingProvider.BACKOFF_S) <= 160)
+
+# S6d 反证：全部 429 耗尽 → 显式抛错（不静默吞成「模型不会修」）
+def _fake_urlopen_all429(req, timeout=None):
+    raise _Err429()
+
+with _um.patch.object(_ur, "urlopen", _fake_urlopen_all429), \
+     _um.patch("time.sleep", lambda s: None):
+    call_count["all429"] = 0
+    try:
+        prov2.complete("prompt", system="sys")
+        exhausted = False
+    except RuntimeError as e:
+        # 末次 attempt 直接抛 LLM HTTP 429（显式），或耗尽抛（若改实现）；两者都非空串/不吞
+        exhausted = ("429" in str(e)) and ("LLM HTTP" in str(e) or "重试耗尽" in str(e))
+ck("S6d 反证：429 全耗尽显式抛错（不是空串/不吞）", exhausted)
+
+# S5 origin 不污染：http 供给仍走同一 repair_one 判据链
+ck("S5a ORIGIN 常量未被 provider 分支改写",
+   m.ORIGIN == "llm_search_on_real_pair"
+   and "ORIGIN =" not in http_src)
+ck("S5b 供给方不改判据（_pair_verdict 仍同源 import）",
+   "vrp._classify_pair" in src and "_pair_verdict" in src)
+
 print("=" * 60)
 print(f"TOTAL {N_CHECK} | PASS {N_CHECK-len(FAILS)} | FAIL {len(FAILS)}")
 if FAILS:

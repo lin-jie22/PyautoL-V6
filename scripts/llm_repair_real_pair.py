@@ -271,7 +271,77 @@ def _pair_verdict(repo: Path, sha: str, src: str, test: str,
                               fix_src_ok=not f.get("collect_err"))
 
 
-def make_provider(model: str) -> Any:
+class HttpThinkingProvider:
+    """r258：外部 OpenAI 兼容端点（如智谱 glm-4.7-flash）的供给适配器。
+
+    ⛔ **thinking 必须 enabled + max_tokens 给足**：r258 实测（12-21）强制
+    disabled 时模型把 snippet 原样抄回（changed=False，假失败）；enabled 时
+    正确改出 `<=`（changed=True，reasoning_len≈3650）——混合思考模型需要思考
+    才能真正修 bug。关思考=人为削弱被测生成器（规则24 量具坑），不是判据问题。
+    ⛔ 429 退避有限：zhipu code1305 是波动限流（20s~160s 恢复不定），给有限
+    次数+总时长上限，绝不无限重试（用户记忆：zhipu 曾被无限重试拖垮）。
+    ⛔ key 只从环境变量 `V6_LLM_API_KEY` 读，**从不**打印/落盘/进 report。
+    ⛔ 供给方角色：只产补丁文本，不碰判据（判据仍 r246 同源 `_pair_verdict`）。
+    """
+
+    MAX_RETRIES = 5
+    BACKOFF_S = (0, 10, 30, 60, 60)     # 总上限 160s
+    MIN_MAX_TOKENS = 4096               # 给足 reasoning+content 空间
+
+    def __init__(self, model: str, base_url: str = "", api_key: str = "",
+                 timeout: float = 300.0):
+        import os
+        self.model = model
+        self.base_url = base_url or os.environ.get("V6_LLM_BASE_URL", "")
+        self.api_key = api_key or os.environ.get("V6_LLM_API_KEY", "")
+        self.timeout = timeout
+        if not (self.base_url and self.model):
+            raise ValueError("HttpThinkingProvider 需要 base_url 与 model")
+
+    def complete(self, prompt: str, *, system: str = "", max_tokens: int = 1200,
+                 temperature: float = 0.0, **_kw: Any) -> str:
+        import json
+        import urllib.error
+        import urllib.request
+        messages = ([{"role": "system", "content": system}] if system else [])
+        messages.append({"role": "user", "content": prompt})
+        # reasoning 吃预算 ⇒ max_tokens 给足（不改判据，只给生成器足够输出空间）
+        out_budget = max(int(max_tokens), self.MIN_MAX_TOKENS)
+        body = {"model": self.model, "messages": messages,
+                "max_tokens": out_budget, "temperature": temperature,
+                "thinking": {"type": "enabled"}}
+        req = urllib.request.Request(
+            self.base_url.rstrip("/") + "/chat/completions",
+            data=json.dumps(body).encode("utf-8"),
+            headers={"Content-Type": "application/json",
+                     **({"Authorization": f"Bearer {self.api_key}"}
+                        if self.api_key else {})})
+        # ⛔ 只对 429 做有限退避；其余错误立即显式抛（不静默吞、不无限重试）
+        last_429: Optional[str] = None
+        for attempt in range(self.MAX_RETRIES):
+            wait = self.BACKOFF_S[min(attempt, len(self.BACKOFF_S) - 1)]
+            if wait:
+                import time
+                time.sleep(wait)
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                    data = json.loads(r.read().decode("utf-8"))
+            except urllib.error.HTTPError as e:
+                if e.code == 429 and attempt < self.MAX_RETRIES - 1:
+                    last_429 = f"429 {e.read()[:120]!r}"
+                    continue
+                raise RuntimeError(f"LLM HTTP {e.code}: {e.read()[:200]!r}") from e
+            try:
+                return data["choices"][0]["message"]["content"] or ""
+            except Exception as e:  # noqa: BLE001
+                raise RuntimeError(f"LLM 响应结构异常：{str(data)[:200]}") from e
+        raise RuntimeError(f"LLM 429 重试耗尽({self.MAX_RETRIES}次): {last_429}")
+
+
+def make_provider(model: str, provider_kind: str = "ollama") -> Any:
+    """r258：provider_kind=http 走外部端点；默认 ollama 与 r248 基线逐字一致。"""
+    if provider_kind == "http":
+        return HttpThinkingProvider(model)
     from aether.providers import OllamaProvider
     return OllamaProvider(model=model or "qwen2.5:14b", think=False, timeout=300)
 
@@ -284,6 +354,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--test", default="")
     ap.add_argument("--manifest", default="", help="JSON list: [{repo,sha,src,test},...]")
     ap.add_argument("--model", default="qwen2.5:14b")
+    ap.add_argument("--provider", choices=["ollama", "http"], default="ollama",
+                    help="r258: http=外部OpenAI兼容端点(V6_LLM_BASE_URL/API_KEY)，默认ollama=r248基线")
     ap.add_argument("--runner", default="python3 -m pytest")
     ap.add_argument("--samples", type=int, default=1,
                     help="r255: 同一 prompt 采样次数(pass@k)，默认1=基线口径")
@@ -300,7 +372,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     else:
         ap.error("need either --manifest or --repo/--sha/--src/--test")
 
-    provider = make_provider(args.model)
+    provider = make_provider(args.model, args.provider)
     results: List[Dict[str, Any]] = []
     for s in samples:
         rec = repair_one(Path(s["repo"]), s["sha"], s["src"], s["test"],
@@ -313,7 +385,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     n_go = sum(1 for r in results if r["verdict"] == "GO")
     n_pak = sum(1 for r in results if r.get("pass_at_k"))
     report = {"tool": "llm_repair_real_pair", "origin": ORIGIN,
-              "model": args.model, "n_samples": len(results), "n_go": n_go,
+              "model": args.model, "provider": args.provider,
+              "n_samples": len(results), "n_go": n_go,
               "samples_per_prompt": args.samples, "temperature": args.temperature,
               "n_pass_at_k": n_pak,
               "claim": "LLM生成补丁+外部pytest闸裁定；非V6自动修复；不报生产收益",
