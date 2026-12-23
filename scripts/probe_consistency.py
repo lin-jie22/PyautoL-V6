@@ -46,6 +46,9 @@ N_SAMPLES = 20
 RANDOM_SUBSET = 10
 AGENT_ANCHOR_PICK = ("W001", "W125")
 AGENT_REL = "aether/agent.py"
+# 安慰剂臂禁止改 aether/agent.py：4 份契约字节级钉死 81dd4c40，连注释都会按设计转红。
+# 选本脚本自身（非钉死、纯注释追加、无家目录路径），避免与钉死锚冲突。
+PLACEBO_REL = "scripts/probe_consistency.py"
 R268_AUTHORITY_SHA256 = "32e8cd4d88544b1d"  # 历史参考基线，不作唯一合法值
 PLACEBO_COMMENT = "# r270 placebo arm: comment-only, implementation bytes unchanged\n"
 
@@ -262,8 +265,8 @@ def probe_clean(wt: Path, cases: Sequence[tuple], timeout: int = 600) -> Dict[st
 
 def probe_placebo(wt: Path, cases: Sequence[tuple], timeout: int = 600,
                   with_full: bool = True) -> Dict[str, Any]:
-    """P3：仅追加注释行的安慰剂臂；干净还原后测快检全绿 + 全量真跑绿。"""
-    target = wt / AGENT_REL
+    """P3：仅追加注释行的安慰剂臂（非钉死文件）；干净还原后测快检全绿 + 全量真跑绿。"""
+    target = wt / PLACEBO_REL
     before = target.read_bytes()
     sep = b"" if before.endswith(b"\n") else b"\n"
     try:
@@ -319,6 +322,7 @@ def run_consistency(tree: Path, authority_path: Path, timeout: int = 600,
                 "head": head, "authority": auth, "static": st,
                 "l1_sensitivity": l1, "l2_clean_consistency": l2,
                 "l3_controls": l3, "p2_target_disjoint": p2_disjoint,
+                "placebo": placebo,
                 "injected": injected, "readonly_ast_bad": readonly_ast_violations()}
     finally:
         _git_worktree_remove(tree, wt)

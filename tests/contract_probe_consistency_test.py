@@ -132,10 +132,17 @@ def _main():
     ck("P11 冻结 20 条撤回只换 if 条件、body 与缩进不变", not bad_withdraw,
        ",".join(bad_withdraw[:3]))
 
-    # P12 --run 缺 --authority 时 rc=2 fail-closed（秒级，不真跑）
+    # P12 安慰剂臂不得落字节级钉死文件（4 份契约钉死 aether/agent.py 81dd4c40）
+    ck("P12 安慰剂臂排除钉死 agent.py 且注释无家目录路径",
+       P.PLACEBO_REL != P.AGENT_REL
+       and (ROOT / P.PLACEBO_REL).is_file()
+       and "/Users/" not in P.PLACEBO_COMMENT
+       and P.PLACEBO_COMMENT.lstrip().startswith("#"))
+
+    # P13 --run 缺 --authority 时 rc=2 fail-closed（秒级，不真跑）
     proc = subprocess.run([sys.executable, str(ROOT / "scripts" / "probe_consistency.py"),
                            "--run"], capture_output=True, text=True)
-    ck("P12 --run 缺权威读数 rc=2 fail-closed", proc.returncode == 2)
+    ck("P13 --run 缺权威读数 rc=2 fail-closed", proc.returncode == 2)
 
     print(f"\n{'✅ 全部通过' if not FAILS else f'❌ {len(FAILS)} 项未通过：'}")
     for f in FAILS:
