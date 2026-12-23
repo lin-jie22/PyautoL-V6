@@ -21,7 +21,7 @@
 
 用法：
     python3 scripts/probe_consistency.py --static
-    python3 scripts/probe_consistency.py --run --tree /Users/linshaojie/V6 \
+    python3 scripts/probe_consistency.py --run --tree . \
         --authority /tmp/v6_r270_full.json [--out /tmp/v6_r270_probe.json]
 """
 from __future__ import annotations
