@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from withdraw_cases import CASES, DURATIONS, NON_WITHDRAWABLE  # noqa: E402
+from withdraw_cases import CASES, DURATIONS, NON_WITHDRAWABLE, UNVERIFIED_REPLAY  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 TRACEBACK = "Traceback (most recent call last)"
@@ -117,6 +117,14 @@ def verify_static(root: Path = ROOT) -> Dict[str, Any]:
         bad.append("tag 重复")
     if len(CASES) + len(NON_WITHDRAWABLE) != 147:
         bad.append(f"总数 {len(CASES)}+{len(NON_WITHDRAWABLE)} != 147")
+    uv = set(UNVERIFIED_REPLAY)
+    if not uv.issubset({c[0] for c in CASES}):
+        bad.append("UNVERIFIED_REPLAY 含非 CASES tag")
+    if uv & set(NON_WITHDRAWABLE):
+        bad.append("UNVERIFIED_REPLAY 与 NON_WITHDRAWABLE 重叠")
+    replay_tags = {c[0] for c in CASES} - uv
+    if len(replay_tags) != 99 or len(uv) != 15 or len(NON_WITHDRAWABLE) != 33:
+        bad.append(f"四类分账失衡 {len(replay_tags)}/{len(uv)}/{len(NON_WITHDRAWABLE)}")
     cache: Dict[str, str] = {}
     for case in CASES:
         tag, rel, old, new, target, _kw, _cp = case
@@ -134,7 +142,13 @@ def verify_static(root: Path = ROOT) -> Dict[str, Any]:
         if not check_anchor_unique(cache[rel], old):
             bad.append(f"{tag} 锚点不唯一 {rel} {old.strip()[:60]}")
     return {"ok": not bad, "n_cases": len(CASES),
+            "n_replay": len(replay_tags), "n_unverified_replay": len(uv),
             "n_non_withdrawable": len(NON_WITHDRAWABLE), "bad": bad}
+
+
+def active_cases() -> List[tuple]:
+    """仅重放通过独立严口径验证的精确撤回锚（D7 拒绝者入 UNVERIFIED_REPLAY 显式分账）。"""
+    return [c for c in CASES if c[0] not in UNVERIFIED_REPLAY]
 
 
 class Mutator:
@@ -384,10 +398,17 @@ def main() -> int:
         res = verify_static()
         print(json.dumps(res, ensure_ascii=False))
         return 0 if res["ok"] else 1
-    cases = list(CASES)
+    cases = active_cases()
     if a.tags or a.replay_tags:
         want = set((a.tags or a.replay_tags).split(","))
+        bad_uv = want & set(UNVERIFIED_REPLAY)
+        if bad_uv:
+            print("TAG_UNVERIFIED_REPLAY " + ",".join(sorted(bad_uv)), flush=True)
+            return 2
         cases = [c for c in cases if c[0] in want]
+        if not cases:
+            print("TAG_EMPTY_OR_NON_REPLAY " + ",".join(sorted(want)), flush=True)
+            return 2
     if a.worktree and a.bak:
         return replay_partition(Path(a.worktree), Path(a.bak), cases, a.timeout,
                                 reinforce=not a.no_full_reinforce,

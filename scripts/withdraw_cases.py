@@ -161,6 +161,27 @@ NON_WITHDRAWABLE = {
     'W132': '本轮单条 if 撤回未取得精确红（12 条试 5 条近失中 5 条跨组溢出；二次 30/3813 未命中）；≠ 证明契约恒真，契约自身含反证组',
 }
 
+UNVERIFIED_REPLAY = {
+    # 独立严口径全量重放（r268, HEAD a174ab1, 权威基线 150/0 sha256 32e8cd4d88544b1d）
+    # D7 验证有效性闸拒绝的 15 条：有撤回锚但重放未通过，不作精确撤回锚；
+    # 与 NON_WITHDRAWABLE（无单一可撤条件/预算内未命中）分账，均不宣称契约恒真。
+    'W035': 'contract_default_effect_test.py: 汇总行缺失（验证无效）',
+    'W039': 'contract_embed_auth_test.py: 预期断言名未命中',
+    'W041': 'contract_entrypoints_test.py: 汇总行缺失（验证无效）',
+    'W043': 'contract_env_roles_test.py: 跨组哨兵误伤（实现同时被哨兵覆盖）',
+    'W052': 'contract_form_boundary_test.py: 汇总行缺失（验证无效）',
+    'W069': 'contract_is_shape_test.py: 汇总行缺失（验证无效）',
+    'W075': 'contract_llm_f2p_test.py: 汇总行缺失（验证无效）',
+    'W078': 'contract_loader_gate_test.py: 汇总行缺失（验证无效）',
+    'W082': 'contract_nogold_gap_test.py: 汇总行缺失（验证无效）',
+    'W086': 'contract_observability_test.py: 预期断言名未命中',
+    'W091': 'contract_policy_binding_test.py: 汇总行缺失（验证无效）',
+    'W117': 'contract_selftest_evidence_test.py: 汇总行缺失（验证无效）',
+    'W122': 'contract_signature_impostor_test.py: 汇总行缺失（验证无效）',
+    'W126': 'contract_static_hygiene_test.py: 跨组哨兵误伤',
+    'W146': 'contract_zero_discrimination_test.py: 汇总行缺失（验证无效）',
+}
+
 DURATIONS = {
     'W001': 1.47,
     'W002': 0.22,

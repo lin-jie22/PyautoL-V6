@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import withdraw_check as W  # noqa: E402
-from withdraw_cases import CASES, NON_WITHDRAWABLE  # noqa: E402
+from withdraw_cases import CASES, NON_WITHDRAWABLE, UNVERIFIED_REPLAY  # noqa: E402
 
 FAILS: list[str] = []
 
@@ -115,6 +115,17 @@ def main() -> int:
     ck("S1 147 份分账对称且全部锚点唯一、目标契约存在",
        st["ok"] and len(CASES) + len(NON_WITHDRAWABLE) == 147,
        f"cases={len(CASES)} non={len(NON_WITHDRAWABLE)} bad={st['bad'][:3]}")
+
+    # X9/X10 严口径重放四类分账（99 精确锚 / 15 D7 拒绝 / 33 不可撤回）
+    ck("X9 UNVERIFIED_REPLAY 15 条全部来自 CASES 且与 NON_WITHDRAWABLE 无交集",
+       set(UNVERIFIED_REPLAY).issubset({c[0] for c in CASES})
+       and not (set(UNVERIFIED_REPLAY) & set(NON_WITHDRAWABLE))
+       and len(UNVERIFIED_REPLAY) == 15)
+    active = W.active_cases()
+    ck("X10 实时重放仅 99 条严口径通过锚、r266 三锚仍在册",
+       len(active) == 99
+       and {"W001", "W045", "W142"}.issubset({c[0] for c in active})
+       and st.get("n_replay") == 99 and st.get("n_unverified_replay") == 15)
 
     print(f"\n{'✅ 全部通过' if not FAILS else f'❌ {len(FAILS)} 项未通过：'}")
     for f in FAILS:
