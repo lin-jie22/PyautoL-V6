@@ -269,15 +269,17 @@ def probe_placebo(wt: Path, cases: Sequence[tuple], timeout: int = 600,
     target = wt / PLACEBO_REL
     before = target.read_bytes()
     sep = b"" if before.endswith(b"\n") else b"\n"
+    res: Dict[str, Any] = {}
     try:
         target.write_bytes(before + sep + PLACEBO_COMMENT.encode("utf-8"))
         clean = probe_clean(wt, cases, timeout)
         full = W.full_check(wt, timeout=3600) if with_full else {"ok": None, "counts": "not_replayed"}
-        return {"fast_green": clean["ok"], "full_green": full.get("ok") is True,
-                "with_full": with_full, "clean": clean, "full": full,
-                "restored": target.read_bytes() == before}
+        res = {"fast_green": clean["ok"], "full_green": full.get("ok") is True,
+               "with_full": with_full, "clean": clean, "full": full}
     finally:
         target.write_bytes(before)
+    res["restored"] = target.read_bytes() == before
+    return res
 
 
 def run_consistency(tree: Path, authority_path: Path, timeout: int = 600,

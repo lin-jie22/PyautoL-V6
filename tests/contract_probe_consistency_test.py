@@ -144,6 +144,18 @@ def _main():
                            "--run"], capture_output=True, text=True)
     ck("P13 --run 缺权威读数 rc=2 fail-closed", proc.returncode == 2)
 
+    # P14 安慰剂臂字节真还原且 restored 读数不得假报 False（with_full=False，秒级）
+    with tempfile.TemporaryDirectory(prefix="v6_probe_placebo_") as td:
+        wt = Path(td)
+        target = wt / P.PLACEBO_REL
+        target.parent.mkdir(parents=True, exist_ok=True)
+        sentinel = b"# placebo target\n"
+        target.write_bytes(sentinel)
+        res = P.probe_placebo(wt, [], with_full=False)
+        ck("P14 安慰剂臂还原后字节一致且 restored=True（非假报警）",
+           res.get("restored") is True and target.read_bytes() == sentinel,
+           str(res.get("restored")))
+
     print(f"\n{'✅ 全部通过' if not FAILS else f'❌ {len(FAILS)} 项未通过：'}")
     for f in FAILS:
         print(f"   - {f}")
