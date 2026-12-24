@@ -13652,3 +13652,11 @@ MEMORY §4 残留最后两项，最终收口报告 `:114` 原文并列登记。�
 - **收口读数（回填）**：全量前 verify 三 repo（boltons/more-itertools/attrs）ok=true；全量原参数 `141 pass/0 fail ok=true`（stderr 0、顶层 counts+ok）、与 r218 最终态基线 `/tmp/r218_full.json` 逐 run 对拍 140 脚本 `status/rc` **零差异**（`/tmp/r219_full.json`，141 runs/140 unique scripts、diff count=0）、`counts` 一致 ⇒ 改判据口径无回归。CI 读数见下方回填。⛔ 全量/CI 只证明无回归，不推翻 r216–r218 取证裁决、不报收益、生产端到端真修复仍 0。
 
 - **CI 读数（回填）**：CI run `49132657605`（HEAD `9f6e9d0f`）`completed success`，3.11 `151139156023`/3.13 `151139156310`/3.12 `151139156339` 三档全绿。归档提交 `9f6e9d0` 已推。
+
+### 234. r275 生产端 B 通道正式接入：glm-4.5-flash 显式候选生成（默认 off、判据零改，2026-12-25）
+
+- 用户拍板「接 B，正式把 glm-4.5-flash 纳入生产端」。严格按 r179/r271/r273 对 B 的原定义落地：外部模型**只进候选生成侧**，默认 off、**不进 evolve / discover 默认链、不进 CI 真跑**；判据裁定权一格不让。
+- 新增 `aether/providers.py::B_CANDIDATE_PROFILE` + `HttpThinkingProvider` + `make_candidate_provider`：钉端点与模型（`https://open.bigmodel.cn/api/paas/v4` / `glm-4.5-flash`）、thinking enabled、min_max_tokens 4096、429 有限退避（8 次）、墙钟预算 4800s；**不钉 api_key**，密钥仅从 `V6_LLM_API_KEY` 内存读，不落盘/打印/进仓；非 429 立即显式抛错、供给失败显式分账 `SUPPLY_FAILURE_NOT_COVERAGE_ZERO` / `BUDGET_STOP_NOT_COVERAGE_ZERO`。
+- 新增 `aether/b_candidate.py` + CLI 显式子命令 `aether b-repair`（`--repo/--sha/--src/--test/--runner` 必填，无机器路径默认值；`--model` 默认 `glm-4.5-flash`）：多定位采样 × 差分验证，判据完全复用 r246 `_classify_pair` + 外部 pytest 与 r272 `score_and_rank`/`summarize`，零另写裁判、不喂 oracle、`origin` 恒 `r275_b_external_candidate`、不报生产收益。
+- 新增 `tests/contract_b_http_provider_test.py`（26 项原生 ck + 5 处落盘篡改反证全真转红并逐字节还原）；`agent.py` `81dd4c40`、packaging `dependencies=[]`、evolve 默认 template 与既有判据/caliber/r250 三锁零改。
+- 生产命令真跑 more-itertools `f51a53b`（r274 同口径）：`ruler_ok=True`、`oracle_fed_to_generator=False`、覆盖 **3/15 `fail_to_pass`**、`top1=fail_to_pass(L49)`、`selected_true_fix=True`、控制臂 `control_valid=True`，26/26 调用零 429、2343.6s。单 bug/setup 不外推全称（规则199）；生产端到端真修复仍 0、两本账分开。

@@ -728,6 +728,66 @@ def cmd_repair_synthetic(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_b_repair(args: argparse.Namespace) -> int:
+    """r275 生产端 B 显式候选生成通道（默认 off、不进 evolve 默认链/CI）。
+
+    ⛔ 用户拍板「接 B，正式把 glm-4.5-flash 纳入生产端」的精确落点：
+       `glm-4.5-flash` 经 `HttpThinkingProvider` 只进候选生成侧；
+       多定位采样 × 差分验证与 r246 同源外部 pytest 裁决零改；
+       不喂 oracle、不升 origin、不报生产端到端收益。
+    ⛔ 退出码只表示命令执行成败（第 102 条），「覆盖是否 >0」看产物 JSON
+       的 `summary.coverage` / `n_f2p` / `top1_verdict`。
+    """
+    from pathlib import Path as _Path
+    from .b_candidate import run_b_candidate, to_json
+    from .providers import make_candidate_provider
+
+    repo = _Path(str(getattr(args, "repo", "") or ""))
+    if not repo.is_dir():
+        print(f"⛔ --repo 不是目录：{repo}", file=sys.stderr)
+        return 2
+    runner = str(getattr(args, "runner", "") or "").strip()
+    if not runner:
+        print("⛔ --runner 不能为空（外部 pytest 可执行，显式传入）", file=sys.stderr)
+        return 2
+    provider = make_candidate_provider("http",
+                                       str(getattr(args, "model", "") or ""))
+    try:
+        if getattr(args, "base_url", ""):
+            provider.base_url = str(args.base_url)
+        rec = run_b_candidate(
+            repo,
+            str(getattr(args, "sha", "") or ""),
+            str(getattr(args, "src", "") or ""),
+            str(getattr(args, "test", "") or ""),
+            runner,
+            provider,
+            n_locations=int(getattr(args, "n_locations", 5) or 5),
+            m_per_location=int(getattr(args, "m_per_location", 3) or 3),
+            temperature=float(getattr(args, "temperature", 0.7)),
+        )
+    except (ValueError, OSError, RuntimeError) as exc:
+        # ⛔ 供给/量具失败显式报「非覆盖0」并带 provider 统计，绝不把异常读成覆盖 0。
+        msg = str(exc)
+        meaning = ("RULER_UNHEALTHY_NOT_COVERAGE" if "量具自证失败" in msg
+                   else "BUDGET_STOP_NOT_COVERAGE_ZERO" if "BUDGET_EXHAUSTED" in msg
+                   else "SUPPLY_FAILURE_NOT_COVERAGE_ZERO")
+        err = {"tool": "aether.b_repair",
+               "origin": "r275_b_external_candidate",
+               "meaning": meaning, "error": msg[:400],
+               "provider": {"stats": getattr(provider, "stats", {})},
+               "note": "供给/量具失败显式报非覆盖0，绝不冒充覆盖0"}
+        print(json.dumps(err, ensure_ascii=False, indent=2))
+        print(f"⛔ b-repair 入口失败（{meaning}）：{msg[:200]}", file=sys.stderr)
+        return 2
+    text = to_json(rec)
+    print(text)
+    out = str(getattr(args, "out", "") or "")
+    if out:
+        _Path(out).write_text(text, encoding="utf-8")
+    return 0
+
+
 def cmd_generate_f2p(args: argparse.Namespace) -> int:
     """LLM 生成 fail-to-pass 测试（e-Otter++ 思路；独立子命令，不进 evolve）。
 
@@ -2995,6 +3055,21 @@ def build_parser() -> argparse.ArgumentParser:
                     help="Ollama 模型名（或 V6_OLLAMA_MODEL 环境变量）")
     gf.add_argument("--timeout", default="10.0")
     gf.add_argument("--out", default="", help="产物 JSON 路径（判据看此文件，不是退出码）")
+    br = _sub("b-repair",
+              help="B 路线显式候选生成：glm-4.5-flash 多定位采样加差分验证（默认 off、不进 evolve）")
+    br.add_argument("--repo", required=True, help="真实 git 仓路径")
+    br.add_argument("--sha", required=True, help="修复 commit（取其父版为缺陷版）")
+    br.add_argument("--src", required=True, help="源码相对路径")
+    br.add_argument("--test", required=True, help="测试相对路径")
+    br.add_argument("--runner", required=True,
+                    help="外部 pytest 可执行命令（显式传入，无机器路径默认值）")
+    br.add_argument("--model", default="glm-4.5-flash",
+                    help="B 候选生成模型（默认 glm-4.5-flash；key 仅读环境变量 V6_LLM_API_KEY）")
+    br.add_argument("--base-url", default="", help="OpenAI 兼容端点（默认取 B 配置）")
+    br.add_argument("--n-locations", default="5", help="互异编辑位置数（默认 5）")
+    br.add_argument("--m-per-location", default="3", help="每位置候选采样数（默认 3）")
+    br.add_argument("--temperature", default="0.7")
+    br.add_argument("--out", default="", help="产物 JSON 路径（判据看此文件，不是退出码）")
     m = _sub("memory", help="记忆库：读数 / 换嵌入后全量重算 / 补记账")
     ms = m.add_subparsers(dest="memory_cmd", required=True)
     ms.add_parser("show", help="打印记忆库完整性读数")
@@ -3383,6 +3458,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "discover": cmd_discover,
         "repair-synthetic": cmd_repair_synthetic,
         "generate-f2p": cmd_generate_f2p,
+        "b-repair": cmd_b_repair,
         "memory": cmd_memory,
         "evolve": cmd_evolve,
         "caps": cmd_caps,

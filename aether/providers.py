@@ -16,7 +16,9 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from dataclasses import dataclass, field, replace
@@ -123,6 +125,128 @@ class HTTPProvider:
             return data["choices"][0]["message"]["content"] or ""
         except Exception as e:  # noqa: BLE001
             raise RuntimeError(f"LLM 响应结构异常：{data}") from e
+
+
+#: r275（用户拍板「接 B，正式把 glm-4.5-flash 纳入生产端」）生产端 B 通道配置。
+#: ⛔ 只钉端点与模型，绝不钉 api_key：密钥只从 `V6_LLM_API_KEY` 环境变量
+#:    在内存读取，不落盘、不打印、不进仓库/日志/报告。
+#: ⛔ 该配置是 r274 实测供给稳定（22/22 + 33/33、零 429）并产出真实覆盖
+#:    （more-itertools f51a53b 3/15 f2p）的同一模型与端点。
+B_CANDIDATE_PROFILE: Dict[str, Any] = {
+    "base_url": "https://open.bigmodel.cn/api/paas/v4",
+    "model": "glm-4.5-flash",
+    "thinking": "enabled",
+    "min_max_tokens": 4096,
+    "timeout": 300.0,
+    "max_retries": 8,
+    "backoff_s": (0, 10, 20, 30, 45, 60, 60, 60),
+    "wall_budget_s": 4800.0,
+}
+
+
+class HttpThinkingProvider:
+    """生产端 B 路线的外部候选生成 provider（OpenAI 兼容 Chat Completions）。
+
+    ⛔ 与 `scripts/llm_repair_real_pair.py::HttpThinkingProvider` 同协议、同口径：
+       thinking 必须 enabled 且 max_tokens 给足（r258 实测关思考会让混合推理模型
+       把片段原样抄回，人为削弱被测生成器）；只对 429 做**有限**退避；非 429
+       立即显式抛错（r273 智谱 HTTP 500 不静默吞、不无限重试）。
+    ⛔ 只进候选生成，默认 off（不进 evolve 默认路径、不接默认链/CI）；
+       判据、caliber、`81dd4c40`、r250 三锁一概不动。
+    """
+
+    def __init__(self, base_url: str = "", model: str = "", api_key: str = "",
+                 *, thinking: str = "", min_max_tokens: int = 0,
+                 timeout: float = 0.0, max_retries: int = 0,
+                 backoff_s: Sequence[float] = (), sleep_fn: Any = None):
+        p = B_CANDIDATE_PROFILE
+        self.base_url = (base_url or os.environ.get("V6_LLM_BASE_URL", "")
+                         or p["base_url"])
+        self.model = (model or os.environ.get("V6_LLM_MODEL", "")
+                      or p["model"])
+        self.api_key = api_key or os.environ.get("V6_LLM_API_KEY", "")
+        self.thinking = thinking or p["thinking"]
+        self.min_max_tokens = int(min_max_tokens or p["min_max_tokens"])
+        self.timeout = float(timeout or p["timeout"])
+        self.max_retries = int(max_retries or p["max_retries"])
+        self.backoff_s: Tuple[float, ...] = tuple(backoff_s or p["backoff_s"])
+        self.wall_budget_s = float(p["wall_budget_s"])
+        self._sleep = sleep_fn or time.sleep
+        self.stats: Dict[str, Any] = {"calls": 0, "ok": 0, "429_hits": 0,
+                                      "non429_errors": 0, "wall_s": 0.0}
+        self._t0 = time.monotonic()
+
+    def __repr__(self) -> str:  # ⛔ 绝不暴露 api_key
+        return (f"HttpThinkingProvider(base_url={self.base_url!r}, "
+                f"model={self.model!r}, thinking={self.thinking!r})")
+
+    def complete(self, prompt: str, *, system: str = "",
+                 max_tokens: int = 1024, temperature: float = 0.0) -> str:
+        if time.monotonic() - self._t0 > self.wall_budget_s:
+            raise RuntimeError("BUDGET_EXHAUSTED: 供给墙钟预算耗尽（非覆盖0）")
+        self.stats["calls"] += 1
+        messages = ([{"role": "system", "content": system}] if system else [])
+        messages.append({"role": "user", "content": prompt})
+        body: Dict[str, Any] = {
+            "model": self.model, "messages": messages,
+            "max_tokens": max(int(max_tokens), self.min_max_tokens),
+            "temperature": temperature,
+            "thinking": {"type": self.thinking},
+        }
+        url = self.base_url.rstrip("/") + "/chat/completions"
+        headers = {"Content-Type": "application/json",
+                   **({"Authorization": f"Bearer {self.api_key}"}
+                      if self.api_key else {})}
+        # ⛔ 访问 loopback（契约假端点）必须绕过 HTTP_PROXY，否则 502 假故障。
+        host = urllib.parse.urlparse(url).hostname or ""
+        opener = (urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                  if host in ("127.0.0.1", "localhost", "::1")
+                  else urllib.request.build_opener())
+        req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"),
+                                     headers=headers)
+        last_err = ""
+        for attempt in range(self.max_retries):
+            wait = self.backoff_s[min(attempt, len(self.backoff_s) - 1)]
+            if wait:
+                self._sleep(wait)
+            try:
+                with opener.open(req, timeout=self.timeout) as r:
+                    data = json.loads(r.read().decode("utf-8"))
+                content = data["choices"][0]["message"]["content"] or ""
+                self.stats["ok"] += 1
+                self.stats["wall_s"] = round(time.monotonic() - self._t0, 1)
+                return content
+            except urllib.error.HTTPError as e:
+                # ⛔ 报错正文不回显 Authorization，也不把 key 拼进异常。
+                raw = e.read()[:200]
+                last_err = f"LLM HTTP {e.code}: {raw!r}"
+                if e.code == 429 and attempt < self.max_retries - 1:
+                    self.stats["429_hits"] += 1
+                    continue
+                self.stats["non429_errors"] += 1
+                self.stats["wall_s"] = round(time.monotonic() - self._t0, 1)
+                raise RuntimeError(last_err) from e
+            except Exception as e:  # noqa: BLE001
+                last_err = f"LLM {type(e).__name__}: {str(e)[:200]}"
+                self.stats["non429_errors"] += 1
+                self.stats["wall_s"] = round(time.monotonic() - self._t0, 1)
+                raise RuntimeError(last_err) from e
+        self.stats["wall_s"] = round(time.monotonic() - self._t0, 1)
+        raise RuntimeError(f"LLM 429 重试耗尽({self.max_retries}次): {last_err}")
+
+
+def make_candidate_provider(provider_kind: str = "ollama", model: str = "") -> Any:
+    """候选生成 provider 工厂：默认 `ollama` 逐字沿用；显式 `http` 走 B 通道。
+
+    ⛔ 与既有 `evolve --proposer llm` 的默认 Ollama 路径完全隔离：
+       B 通道只由显式命令 `aether b-repair` 构造，默认链零调用。
+    """
+    if provider_kind == "http":
+        return HttpThinkingProvider(model=model or B_CANDIDATE_PROFILE["model"])
+    if provider_kind == "ollama":
+        return OllamaProvider(model=model or os.environ.get(
+            "V6_OLLAMA_MODEL", "Qwen3.5-4B:latest"), think=False)
+    raise ValueError(f"未知候选生成 provider：{provider_kind!r}")
 
 
 class OllamaProvider:
