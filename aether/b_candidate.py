@@ -245,13 +245,58 @@ def refine_ranked(ranked: Sequence[Dict[str, Any]],
     return order, rows, trace
 
 
+def adaptive_extra_locations(loc_trace: Dict[str, Any], catalog_size: int,
+                             chosen: int, *, m_per_location: int = 3,
+                             max_candidates: int = 21) -> int:
+    """③ 自适应 TTS：按定位不确定性决定追加几个**互异位置**。
+
+    ⛔ 只扩位置 N，绝不扩同点 M（r256 实测同点重采样不增覆盖）；信号仅取
+    定位阶段的 `n_rejected` / `n_rounds` 超额（非熵门控的粗粒度代理，如实标注）。
+    结果受目录剩余规模与候选总预算上限双重约束。
+    """
+    n_rejected = int(loc_trace.get("n_rejected") or 0)
+    n_rounds = int(loc_trace.get("n_rounds") or 0)
+    n_target = int(loc_trace.get("n_target") or chosen)
+    uncertainty = n_rejected + max(0, n_rounds - n_target)
+    want = 2 if uncertainty >= 3 else (1 if uncertainty >= 1 else 0)
+    room = max(0, catalog_size - chosen)
+    budget = max(0, max_candidates // max(1, m_per_location) - chosen)
+    return max(0, min(want, room, budget))
+
+
+def sample_more_locations(provider: Any, issue: str,
+                          catalog: Sequence[Dict[str, Any]],
+                          chosen: Sequence[str], extra: int,
+                          *, temperature: float = 0.7) -> Dict[str, Any]:
+    """续采 `extra` 个互异位置（复用 r272 同源位置 prompt/解析，禁已选）。"""
+    taken = list(chosen)
+    rounds = 0
+    rejected = 0
+    target = len(taken) + extra
+    max_rounds = max(4 * extra, 4)
+    while len(taken) < target and rounds < max_rounds:
+        rounds += 1
+        out = provider.complete(M.build_location_prompt(issue, catalog, taken),
+                                system=lrp.SYSTEM, max_tokens=48,
+                                temperature=temperature)
+        got = M.parse_location_id(out, catalog, taken)
+        if got is None:
+            rejected += 1
+        else:
+            taken.append(got)
+    return {"new_locations": taken[len(chosen):], "n_rounds": rounds,
+            "n_rejected": rejected,
+            "shortfall": len(taken) < target}
+
+
 def run_b_candidate(repo: Path, sha: str, src: str, test: str, runner: str,
                     provider: Any, *, n_locations: int = 5,
                     m_per_location: int = 3,
                     temperature: float = 0.7,
                     refine_rounds: int = 0,
                     refine_top_k: int = 2,
-                    save_patches: str = "") -> Dict[str, Any]:
+                    save_patches: str = "",
+                    tts_mode: str = "fixed") -> Dict[str, Any]:
     """单真 bug 的 B 候选生成 + 差分排序；量具自证 fail-closed。
 
     `refine_rounds=0`（默认）与 r275 逐字段同口径；>0 才启用 ① 执行反馈迭代：
@@ -278,9 +323,31 @@ def run_b_candidate(repo: Path, sha: str, src: str, test: str, runner: str,
     if not ruler_ok:
         raise ValueError(f"外部 pytest 量具自证失败 human={v_human} noop={v_noop}")
 
+    if tts_mode not in ("fixed", "adaptive"):
+        raise ValueError("tts_mode 只能是 fixed 或 adaptive")
     catalog = M.definition_catalog(bug_full)
     loc_trace = M.sample_locations(provider, issue, catalog, n_locations,
                                    temperature=temperature)
+    extra_trace = None
+    if tts_mode == "adaptive":
+        extra = adaptive_extra_locations(
+            loc_trace, len(catalog), len(loc_trace["locations"]),
+            m_per_location=m_per_location)
+        if extra > 0:
+            extra_trace = sample_more_locations(
+                provider, issue, catalog, loc_trace["locations"], extra,
+                temperature=temperature)
+            loc_trace = {
+                **loc_trace,
+                "locations": loc_trace["locations"] + extra_trace["new_locations"],
+                "n_rounds": loc_trace["n_rounds"] + extra_trace["n_rounds"],
+                "n_rejected": loc_trace["n_rejected"] + extra_trace["n_rejected"],
+                "n_target": len(loc_trace["locations"]) + len(extra_trace["new_locations"]),
+                "shortfall": bool(loc_trace["shortfall"] or extra_trace["shortfall"]),
+                "adaptive_extra": len(extra_trace["new_locations"]),
+            }
+        else:
+            loc_trace = {**loc_trace, "adaptive_extra": 0}
     locations = [catalog[next(i for i, x in enumerate(catalog)
                               if x["id"] == tid)] for tid in loc_trace["locations"]]
     if refine_rounds < 0 or refine_rounds > 2 or refine_top_k < 1:
@@ -375,6 +442,12 @@ def run_b_candidate(repo: Path, sha: str, src: str, test: str, runner: str,
                      "base_url": getattr(provider, "base_url", ""),
                      "stats": getattr(provider, "stats", {})},
     }
+    if tts_mode == "adaptive":
+        rec["tts"] = {"mode": "adaptive",
+                      "extra_locations": int(loc_trace.get("adaptive_extra") or 0),
+                      "uncertainty_signal": "n_rejected + max(0, n_rounds - n_target)",
+                      "same_location_resampling": False,
+                      "extra_trace": extra_trace}
     if save_patches:
         pdir = Path(save_patches)
         pdir.mkdir(parents=True, exist_ok=True)

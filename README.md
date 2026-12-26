@@ -13674,3 +13674,10 @@ MEMORY §4 残留最后两项，最终收口报告 `:114` 原文并列登记。�
 - 新增 `scripts/verify_patch_equivalence.py`（独立通道）：同一真仓全测试套件上跑「候选树 vs human-fix 树」A/B，`compare_runs` 产出 `behavioral_match`/`extra_failures`，`equivalence_adjustment` 仅产 `rank_adjustment` 与 `suspects`（过闸却行为偏离名单）；⛔ 不做裁决（`verdict_is_judgment=False`、`rows_unchanged=True`），不改 `n_f2p`/`verdict`/`differential_ok`、不接默认链/CI。
 - 新增 `tests/contract_patch_equivalence_test.py`（16 项原生 ck + 3 处落盘篡改全真转红并逐字节还原）。
 - 真跑抽检 more-itertools `67fcf64`（b-repair 27/27 调用零 429、4/15 f2p、top1=L40；全测试套件基线 767 passed，verifier 63.6s）：6 份落盘候选中 **4/4 f2p 与 human fix 行为等价**（`extra_failures=0`），2 份 `not_f2p` 行为偏离（各 9 个新增失败），`suspects=[]`。单 bug 不外推全称（规则199）；判据/caliber/`81dd4c40`/r250 三锁零改，生产端到端真修复仍 0。
+
+### 237. r280 ③ 自适应 TTS：按定位不确定性追加互异位置（默认 fixed、只扩 N 不扩 M，2026-12-26）
+
+- 按 r277 补点顺序 ③ 落地：`aether/b_candidate.py` 新增 `adaptive_extra_locations`（不确定性代理 `n_rejected + max(0, n_rounds - n_target)`，受目录剩余与 `max_candidates` 双重约束）与 `sample_more_locations`（复用 r272 同源位置 prompt/解析，禁已选位置）；`aether/cli.py::b-repair` 新增 `--tts-mode fixed|adaptive`（默认 `fixed`，与 r275–r279 逐字段一致）。
+- ⛔ **只扩互异位置 N，绝不扩同点 M**（r256 实测同点重采样不增覆盖）；非熵门控的粗粒度代理，如实标注；`adaptive` 模式产物增加 `tts` 段（`extra_locations`/`same_location_resampling=False`/`extra_trace`），全部候选仍走同一 `_runner` + `M.score_and_rank` 裁决，判据/caliber/`81dd4c40`/r250 三锁零改，不接 evolve/discover 默认链与 CI。
+- 新增 `tests/contract_adaptive_tts_test.py`（16 项原生 ck + 3 处落盘篡改全真转红并逐字节还原）。
+- 真跑 A/B 对拍（boltons `4e5faa3`，r276 fixed 基线 0/15、`n_rejected=3` 高不确定性）：首跑 11/12 调用后撞智谱 HTTP 500 `操作失败`（`SUPPLY_FAILURE_NOT_COVERAGE_ZERO`）；有限补跑 36/36 ok、429=1，但在第 37 次调用前撞 4800s 墙钟预算（`BUDGET_STOP_NOT_COVERAGE_ZERO`）。**两次均未获干净覆盖读数、不冒充覆盖 0**；已观测到自适应扩展成本上升（fixed 约 21–27 调用 / 2500–2900s → adaptive ≥36 调用 / 4820s）。收益对拍待稳定供给或更高预算后重跑；生产端到端真修复仍 0。
