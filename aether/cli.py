@@ -765,6 +765,8 @@ def cmd_b_repair(args: argparse.Namespace) -> int:
             n_locations=int(getattr(args, "n_locations", 5) or 5),
             m_per_location=int(getattr(args, "m_per_location", 3) or 3),
             temperature=float(getattr(args, "temperature", 0.7)),
+            refine_rounds=int(getattr(args, "refine_rounds", 0) or 0),
+            refine_top_k=int(getattr(args, "refine_top_k", 2) or 2),
         )
     except (ValueError, OSError, RuntimeError) as exc:
         # ⛔ 供给/量具失败显式报「非覆盖0」并带 provider 统计，绝不把异常读成覆盖 0。
@@ -3069,6 +3071,10 @@ def build_parser() -> argparse.ArgumentParser:
     br.add_argument("--n-locations", default="5", help="互异编辑位置数（默认 5）")
     br.add_argument("--m-per-location", default="3", help="每位置候选采样数（默认 3）")
     br.add_argument("--temperature", default="0.7")
+    br.add_argument("--refine-rounds", default="0",
+                    help="① 执行反馈迭代轮数 0..2（默认 0=与 r275 同口径；>0 才回灌 pytest 失败信号）")
+    br.add_argument("--refine-top-k", default="2",
+                    help="每轮反思的失败候选数（默认 2）")
     br.add_argument("--out", default="", help="产物 JSON 路径（判据看此文件，不是退出码）")
     m = _sub("memory", help="记忆库：读数 / 换嵌入后全量重算 / 补记账")
     ms = m.add_subparsers(dest="memory_cmd", required=True)

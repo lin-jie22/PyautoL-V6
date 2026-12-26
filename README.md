@@ -13660,3 +13660,10 @@ MEMORY §4 残留最后两项，最终收口报告 `:114` 原文并列登记。�
 - 新增 `aether/b_candidate.py` + CLI 显式子命令 `aether b-repair`（`--repo/--sha/--src/--test/--runner` 必填，无机器路径默认值；`--model` 默认 `glm-4.5-flash`）：多定位采样 × 差分验证，判据完全复用 r246 `_classify_pair` + 外部 pytest 与 r272 `score_and_rank`/`summarize`，零另写裁判、不喂 oracle、`origin` 恒 `r275_b_external_candidate`、不报生产收益。
 - 新增 `tests/contract_b_http_provider_test.py`（26 项原生 ck + 5 处落盘篡改反证全真转红并逐字节还原）；`agent.py` `81dd4c40`、packaging `dependencies=[]`、evolve 默认 template 与既有判据/caliber/r250 三锁零改。
 - 生产命令真跑 more-itertools `f51a53b`（r274 同口径）：`ruler_ok=True`、`oracle_fed_to_generator=False`、覆盖 **3/15 `fail_to_pass`**、`top1=fail_to_pass(L49)`、`selected_true_fix=True`、控制臂 `control_valid=True`，26/26 调用零 429、2343.6s。单 bug/setup 不外推全称（规则199）；生产端到端真修复仍 0、两本账分开。
+
+### 235. r278 ① 执行反馈迭代：pytest 失败信号回灌生成器（默认 off、判据零改、两例无增量如实记账，2026-12-26）
+
+- 按 r277 补点顺序 ① 落地（PhoenixRepair 式迭代反思的最小安全切口）：`aether/b_candidate.py` 新增 `sanitize_feedback` / `run_pytest_feedback` / `build_refine_prompt` / `_refine_one` / `refine_ranked`，`aether/cli.py::b-repair` 新增 `--refine-rounds`（0..2，默认 0）与 `--refine-top-k`（默认 2）。
+- ⛔ 严格隔离：`refine_rounds=0` 与 r275/r276 逐字段同口径；反馈只含同源 pytest 失败信号（抹机器路径/家目录、截断 1200 字），**只进生成 prompt，绝不参与裁决**；每轮合并后仍走 `M.score_and_rank` → `M.differential_score` → r246 `_classify_pair`；不喂 gold/测试源码/正对照，`origin` 恒 `r275_b_external_candidate`，不接 evolve/discover 默认链与 CI，不报生产收益。
+- 新增 `tests/contract_b_refine_test.py`（26 项原生 ck，含合成有牙臂 0→1 f2p、反馈污染不改裁决、无反馈 fail-closed、默认 off 与 `81dd4c40` 零改；5 处落盘篡改反证全真转红并逐字节还原）。
+- 两真 bug 生产命令对拍（`ruler_ok=True`、`oracle_fed_to_generator=False`、21–24 次调用零非 429 错误）：`boltons 1cdc0e9` 0/15→0/17（2 条反思候选均 `empty` 空输出）；`more-itertools 67fcf64` 4/15→5/16（5 条 f2p 全在首轮 round=0，唯一反思候选 `not_f2p:fix_also_fail`）。**反思贡献 0/3 条 f2p**，总数 5 vs 4 属 temperature=0.7 抽样方差、不归功于 ①。已补 `prompt_len`/`out_len`/`n_empty_out` 取证以分辨供给空输出与形态失败；两样本不外推全称（规则199），生产端到端真修复仍 0。
