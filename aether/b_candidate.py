@@ -250,12 +250,15 @@ def run_b_candidate(repo: Path, sha: str, src: str, test: str, runner: str,
                     m_per_location: int = 3,
                     temperature: float = 0.7,
                     refine_rounds: int = 0,
-                    refine_top_k: int = 2) -> Dict[str, Any]:
+                    refine_top_k: int = 2,
+                    save_patches: str = "") -> Dict[str, Any]:
     """单真 bug 的 B 候选生成 + 差分排序；量具自证 fail-closed。
 
     `refine_rounds=0`（默认）与 r275 逐字段同口径；>0 才启用 ① 执行反馈迭代：
     每轮取前 `refine_top_k` 个形状合法但未过闸的候选，把同源 pytest 失败信号
     回灌生成器再产 1 条候选，合并后仍走同一 `_runner` + `M.score_and_rank`。
+    `save_patches` 默认 "" 不落盘；显式给目录时把形状合法候选全文与 human fix
+    独立落盘供 ② 独立 verifier 抽检（只产重排信号、绝不进生成器 prompt）。
     """
     if lrp.is_merge(repo, sha):
         raise ValueError("merge commit 无 issue 描述，拒绝真跑")
@@ -351,7 +354,7 @@ def run_b_candidate(repo: Path, sha: str, src: str, test: str, runner: str,
         ranking_control["ok"] = bool(ranking_control["control_valid"]
                                      and ranking_control["beats_generated_top1"])
 
-    return {
+    rec: Dict[str, Any] = {
         "tool": "aether.b_candidate", "origin": ORIGIN, "claim": CLAIM,
         "sample": {"repo": str(repo), "sha": sha, "src": src, "test": test},
         "judge": {"ruler": "r246 _classify_pair + 外部 pytest 真仓测试",
@@ -372,6 +375,27 @@ def run_b_candidate(repo: Path, sha: str, src: str, test: str, runner: str,
                      "base_url": getattr(provider, "base_url", ""),
                      "stats": getattr(provider, "stats", {})},
     }
+    if save_patches:
+        pdir = Path(save_patches)
+        pdir.mkdir(parents=True, exist_ok=True)
+        (pdir / "HUMAN_FIX.py").write_text(fix_full, encoding="utf-8")
+        (pdir / "BUG_SRC.py").write_text(bug_full, encoding="utf-8")
+        files = []
+        for r in ranked:
+            if not r.get("shape_ok"):
+                continue
+            fname = (f"r{r['rank']:02d}_{r['location']}_s{r['sample']}"
+                     f"_round{int(r.get('round', 0))}.py")
+            (pdir / fname).write_text(r["cand_full"], encoding="utf-8")
+            files.append({"file": fname, "rank": int(r["rank"]),
+                          "location": r["location"], "sample": r["sample"],
+                          "round": int(r.get("round", 0)),
+                          "verdict": r.get("verdict")})
+        rec["patches"] = {"dir": str(pdir), "files": files,
+                          "ref": "HUMAN_FIX.py", "bug": "BUG_SRC.py",
+                          "oracle_fed_to_generator": False,
+                          "note": "仅供独立 verifier 事后重排抽检，绝不进生成 prompt"}
+    return rec
 
 
 def to_json(rec: Dict[str, Any]) -> str:

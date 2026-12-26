@@ -13667,3 +13667,10 @@ MEMORY §4 残留最后两项，最终收口报告 `:114` 原文并列登记。�
 - ⛔ 严格隔离：`refine_rounds=0` 与 r275/r276 逐字段同口径；反馈只含同源 pytest 失败信号（抹机器路径/家目录、截断 1200 字），**只进生成 prompt，绝不参与裁决**；每轮合并后仍走 `M.score_and_rank` → `M.differential_score` → r246 `_classify_pair`；不喂 gold/测试源码/正对照，`origin` 恒 `r275_b_external_candidate`，不接 evolve/discover 默认链与 CI，不报生产收益。
 - 新增 `tests/contract_b_refine_test.py`（26 项原生 ck，含合成有牙臂 0→1 f2p、反馈污染不改裁决、无反馈 fail-closed、默认 off 与 `81dd4c40` 零改；5 处落盘篡改反证全真转红并逐字节还原）。
 - 两真 bug 生产命令对拍（`ruler_ok=True`、`oracle_fed_to_generator=False`、21–24 次调用零非 429 错误）：`boltons 1cdc0e9` 0/15→0/17（2 条反思候选均 `empty` 空输出）；`more-itertools 67fcf64` 4/15→5/16（5 条 f2p 全在首轮 round=0，唯一反思候选 `not_f2p:fix_also_fail`）。**反思贡献 0/3 条 f2p**，总数 5 vs 4 属 temperature=0.7 抽样方差、不归功于 ①。已补 `prompt_len`/`out_len`/`n_empty_out` 取证以分辨供给空输出与形态失败；两样本不外推全称（规则199），生产端到端真修复仍 0。
+
+### 236. r279 ② 独立差分 verifier：候选补丁落盘 + 全测试套件行为等价抽检（只产重排信号，默认 off，2026-12-26）
+
+- 按 r277 补点顺序 ② 落地。前置可观测性缺口（r278 §4）：b-repair 产物过滤 `cand_full` ⇒ 历史 14 条 f2p 不可回溯。本轮新增 `--save-patches DIR`（默认 off，不进判据/生成器 prompt），在裁决之后把形状合法候选全文与 `HUMAN_FIX.py`/`BUG_SRC.py` 独立落盘，产物仅记路径清单 `patches.files`。
+- 新增 `scripts/verify_patch_equivalence.py`（独立通道）：同一真仓全测试套件上跑「候选树 vs human-fix 树」A/B，`compare_runs` 产出 `behavioral_match`/`extra_failures`，`equivalence_adjustment` 仅产 `rank_adjustment` 与 `suspects`（过闸却行为偏离名单）；⛔ 不做裁决（`verdict_is_judgment=False`、`rows_unchanged=True`），不改 `n_f2p`/`verdict`/`differential_ok`、不接默认链/CI。
+- 新增 `tests/contract_patch_equivalence_test.py`（16 项原生 ck + 3 处落盘篡改全真转红并逐字节还原）。
+- 真跑抽检 more-itertools `67fcf64`（b-repair 27/27 调用零 429、4/15 f2p、top1=L40；全测试套件基线 767 passed，verifier 63.6s）：6 份落盘候选中 **4/4 f2p 与 human fix 行为等价**（`extra_failures=0`），2 份 `not_f2p` 行为偏离（各 9 个新增失败），`suspects=[]`。单 bug 不外推全称（规则199）；判据/caliber/`81dd4c40`/r250 三锁零改，生产端到端真修复仍 0。
