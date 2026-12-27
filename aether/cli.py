@@ -792,6 +792,57 @@ def cmd_b_repair(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_b_review(args: argparse.Namespace) -> int:
+    """r281 把 B 候选池接入人工审阅（推翻 r179 审阅封存红线、判据锚守恒）。
+
+    显式子命令，默认 off、不进 evolve/discover 默认链与 CI；入队/签核严格
+    分账，`approve` 只写人工签核回执，绝不升 origin / 自动合入 / 改判据。
+    退出码只表示命令执行成败（第 102 条），业务状态看产物 JSON。
+    """
+    import json as _json
+    from pathlib import Path as _Path
+    from .b_review import ReviewQueue, build_review_packet
+
+    queue_path = str(getattr(args, "queue", "") or "")
+    try:
+        q = ReviewQueue(queue_path)
+        if getattr(args, "packet_from", ""):
+            src = _Path(str(args.packet_from))
+            rec = _json.loads(src.read_text(encoding="utf-8"))
+            packet = build_review_packet(
+                rec, patches_dir=str(getattr(args, "patches_dir", "") or ""))
+            if packet["reviewable"]:
+                out = q.add(packet)
+            else:
+                out = {"packet": packet, "enqueued": False,
+                       "reason": packet["not_reviewable_reason"]}
+        elif getattr(args, "decide", ""):
+            out = q.decide(
+                str(args.decide),
+                decision=str(getattr(args, "decision", "defer") or "defer"),
+                reviewer=str(getattr(args, "reviewer", "") or ""),
+                reason=str(getattr(args, "reason", "") or ""),
+                expected_packet_id=str(getattr(args, "expected_packet_id", "") or ""))
+        else:
+            out = {"stats": q.stats(), "items": [
+                {"packet_id": pid, "state": e["state"],
+                 "n_decisions": len(e["decision_log"])}
+                for pid, e in q.items.items()]}
+    except (ValueError, OSError, RuntimeError, _json.JSONDecodeError) as exc:
+        print(_json.dumps({"tool": "aether.b_review",
+                           "review_origin": "r281_b_human_review",
+                           "meaning": "REVIEW_FAIL_CLOSED",
+                           "error": str(exc)[:400]}, ensure_ascii=False, indent=2))
+        print(f"⛔ b-review 拒绝（fail-closed）：{str(exc)[:200]}", file=sys.stderr)
+        return 2
+    text = _json.dumps(out, ensure_ascii=False, indent=2, default=str)
+    print(text)
+    out_path = str(getattr(args, "out", "") or "")
+    if out_path:
+        _Path(out_path).write_text(text, encoding="utf-8")
+    return 0
+
+
 def cmd_generate_f2p(args: argparse.Namespace) -> int:
     """LLM 生成 fail-to-pass 测试（e-Otter++ 思路；独立子命令，不进 evolve）。
 
@@ -3082,6 +3133,23 @@ def build_parser() -> argparse.ArgumentParser:
     br.add_argument("--save-patches", default="",
                     help="可选：把候选补丁全文与 human fix 落盘供独立 verifier 重排抽检（默认 off）")
     br.add_argument("--out", default="", help="产物 JSON 路径（判据看此文件，不是退出码）")
+    bv = _sub("b-review",
+              help="r281 B 候选池人工审阅队列（推翻 r179 审阅封存红线；判据守恒、不自动合入）")
+    bv.add_argument("--queue", required=True,
+                    help="审阅队列账本 JSON 路径（显式传入，无默认落盘位置）")
+    act = bv.add_mutually_exclusive_group(required=True)
+    act.add_argument("--packet-from", default="",
+                     help="从 b-repair 产物 JSON 生成审阅包并入队")
+    act.add_argument("--decide", default="", help="对已入队 packet_id 写人工签核")
+    act.add_argument("--stats", action="store_true", help="打印队列两本账读数")
+    bv.add_argument("--patches-dir", default="", help="候选补丁目录（配合 --packet-from）")
+    bv.add_argument("--decision", choices=("approve", "reject", "defer"),
+                    default="defer", help="签核决定（默认 defer；approve 仅记账不合入）")
+    bv.add_argument("--reviewer", default="", help="签核人（必填才能签核）")
+    bv.add_argument("--reason", default="", help="签核理由")
+    bv.add_argument("--expected-packet-id", default="",
+                    help="签核时绑定的审阅包 ID（防审 A 签 B）")
+    bv.add_argument("--out", default="", help="产物 JSON 路径（判据看此文件，不是退出码）")
     m = _sub("memory", help="记忆库：读数 / 换嵌入后全量重算 / 补记账")
     ms = m.add_subparsers(dest="memory_cmd", required=True)
     ms.add_parser("show", help="打印记忆库完整性读数")
@@ -3471,6 +3539,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "repair-synthetic": cmd_repair_synthetic,
         "generate-f2p": cmd_generate_f2p,
         "b-repair": cmd_b_repair,
+        "b-review": cmd_b_review,
         "memory": cmd_memory,
         "evolve": cmd_evolve,
         "caps": cmd_caps,

@@ -13681,3 +13681,10 @@ MEMORY §4 残留最后两项，最终收口报告 `:114` 原文并列登记。�
 - ⛔ **只扩互异位置 N，绝不扩同点 M**（r256 实测同点重采样不增覆盖）；非熵门控的粗粒度代理，如实标注；`adaptive` 模式产物增加 `tts` 段（`extra_locations`/`same_location_resampling=False`/`extra_trace`），全部候选仍走同一 `_runner` + `M.score_and_rank` 裁决，判据/caliber/`81dd4c40`/r250 三锁零改，不接 evolve/discover 默认链与 CI。
 - 新增 `tests/contract_adaptive_tts_test.py`（16 项原生 ck + 3 处落盘篡改全真转红并逐字节还原）。
 - 真跑 A/B 对拍（boltons `4e5faa3`，r276 fixed 基线 0/15、`n_rejected=3` 高不确定性）：首跑 11/12 调用后撞智谱 HTTP 500 `操作失败`（`SUPPLY_FAILURE_NOT_COVERAGE_ZERO`）；有限补跑 36/36 ok、429=1，但在第 37 次调用前撞 4800s 墙钟预算（`BUDGET_STOP_NOT_COVERAGE_ZERO`）。**两次均未获干净覆盖读数、不冒充覆盖 0**；已观测到自适应扩展成本上升（fixed 约 21–27 调用 / 2500–2900s → adaptive ≥36 调用 / 4820s）。收益对拍待稳定供给或更高预算后重跑；生产端到端真修复仍 0。
+
+### 238. r281 B 候选池接入人工审阅：推翻 r179 审阅封存红线，判据锚守恒（2026-12-27）
+
+- 用户拍板「③ 把 B 候选池接入人工审阅，推翻 r179 红线」。**推翻的精确射程**：r179/r275/r277 派生出的「B 候选产物只许停在取证侧、不得进入人工审阅/签核消费链」这道封存红线；B 候选池现可入审阅队列、由人逐份签核。**守恒**：r179 §1 的判据裁定权与「判据随供给波动」宪法红线（双版本执行验证、显式记账、身份留痕）、`origin` 恒 `r275_b_external_candidate` 不升 `real_auto_fix`、不自动合入、不接 evolve/discover 默认链与 CI、不改判据/caliber/`81dd4c40`/r250 三锁。r231③a「接默认链 no-go」与 r206–r209 三维证伪未被推翻，本轮不实施。
+- 新增 `aether/b_review.py`：内容寻址 `packet_id`（只由身份字段决定，时间戳/审阅者/决定不进 ID；审阅包自含身份字段以便下游独立重算）、`build_review_packet`（只接受 B 通道 origin；`ruler_ok != True` 或声明的补丁物证缺失 ⇒ fail-closed 拒入队；不泄漏 provider 密钥）、`sign_decision`（`approve|reject|defer` + 非空签核人 + 可选 `expected_packet_id` 防审 A 签 B；回执恒 `auto_merge=False`/`origin_promoted=False`/`judgment_changed=False`）、`ReviewQueue`（显式路径、原子写、append-only 签核日志、入队≠签核两本账分开）。新增 `aether/cli.py::b-review` 显式子命令（`--queue` 必填无默认落盘位置，`--packet-from|--decide|--stats`，默认 off）。
+- 新增 `tests/contract_b_human_review_test.py` **30 项原生 ck 全绿** + 3 处落盘篡改全真转红并逐字节还原（推翻标记置 False → D1 红；队列去掉 `reviewable` 闸 → Q4/Q6 红；CLI `--queue` 改非必填 → D3 红）。开发过程自证伪抓到并修一个真 bug：审阅包未自含 `ranking`/`refine` 身份字段致下游无法重算 ID，已补 I6 钉死。
+- 真产物入队：r279 more-itertools `67fcf64` 真实 b-repair 产物（`/tmp/v6_r279_mi67.json` + 6 份真实补丁）生成审阅包 `c8e78501aa388688463d06195b7e2280e5f8f3d07314bd9471652bcefd521309`，工作区队列保持 `pending / n_decided=0`（未代替人类签核）；`/tmp` 副本完成签核回执链路烟测，不冒充真实人工决定。生产端到端真修复仍 0，两本账分开；X70 登记。
