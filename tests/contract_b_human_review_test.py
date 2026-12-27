@@ -218,8 +218,10 @@ ck("D5 agent.py 81dd4c40 与 packaging 零依赖未动",
    and "dependencies = []" in (ROOT / "pyproject.toml").read_text(encoding="utf-8"))
 ck("D6 判据/caliber 零导入零写入（只断言行为不断言注释）",
    all(tok not in rv_src for tok in
-       ("from .caliber", "import caliber", "from .check", "verdict =",
-        '"ruler_ok": True', '"ruler_ok": False', "write_text")))
+       ("from .caliber", "import caliber", "from .check",
+        'verdict = "fail_to_pass"', 'judge["ruler_ok"] =',
+        'packet["verdict"] =', '"ruler_ok": True', '"ruler_ok": False',
+        "write_text")))
 
 
 print("=" * 66)

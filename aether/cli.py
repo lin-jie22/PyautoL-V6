@@ -793,18 +793,25 @@ def cmd_b_repair(args: argparse.Namespace) -> int:
 
 
 def cmd_b_review(args: argparse.Namespace) -> int:
-    """r281 把 B 候选池接入人工审阅（推翻 r179 审阅封存红线、判据锚守恒）。
+    """r281/r282 B 候选池审阅（r282 确定性自动审阅、零 LLM、别靠人）。
 
-    显式子命令，默认 off、不进 evolve/discover 默认链与 CI；入队/签核严格
-    分账，`approve` 只写人工签核回执，绝不升 origin / 自动合入 / 改判据。
+    显式子命令，默认 off、不进 evolve/discover 默认链与 CI；入队/审阅严格
+    分账，自动 `approve` 只写审阅账本回执，绝不升 origin / 自动合入 / 改判据。
     退出码只表示命令执行成败（第 102 条），业务状态看产物 JSON。
     """
     import json as _json
     from pathlib import Path as _Path
-    from .b_review import ReviewQueue, build_review_packet
+    from .b_review import (
+        AUTO_POLICY, AUTO_REVIEW_ORIGIN, ReviewQueue, build_review_packet,
+    )
 
     queue_path = str(getattr(args, "queue", "") or "")
+    auto = bool(getattr(args, "auto_decide", False))
     try:
+        if auto and getattr(args, "stats", False):
+            raise ValueError("AUTO_DECIDE_WITH_STATS: --stats 不接受 --auto-decide")
+        eq_path = str(getattr(args, "equivalence_from", "") or "")
+        eq = _json.loads(_Path(eq_path).read_text(encoding="utf-8")) if eq_path else None
         q = ReviewQueue(queue_path)
         if getattr(args, "packet_from", ""):
             src = _Path(str(args.packet_from))
@@ -812,17 +819,24 @@ def cmd_b_review(args: argparse.Namespace) -> int:
             packet = build_review_packet(
                 rec, patches_dir=str(getattr(args, "patches_dir", "") or ""))
             if packet["reviewable"]:
-                out = q.add(packet)
+                enq = q.add(packet)
+                out = {"enqueue": enq}
+                if auto:
+                    out["auto_decision"] = q.auto_decide(
+                        enq["packet_id"], equivalence=eq)
             else:
                 out = {"packet": packet, "enqueued": False,
                        "reason": packet["not_reviewable_reason"]}
         elif getattr(args, "decide", ""):
-            out = q.decide(
-                str(args.decide),
-                decision=str(getattr(args, "decision", "defer") or "defer"),
-                reviewer=str(getattr(args, "reviewer", "") or ""),
-                reason=str(getattr(args, "reason", "") or ""),
-                expected_packet_id=str(getattr(args, "expected_packet_id", "") or ""))
+            if auto:
+                out = q.auto_decide(str(args.decide), equivalence=eq)
+            else:
+                out = q.decide(
+                    str(args.decide),
+                    decision=str(getattr(args, "decision", "defer") or "defer"),
+                    reviewer=str(getattr(args, "reviewer", "") or ""),
+                    reason=str(getattr(args, "reason", "") or ""),
+                    expected_packet_id=str(getattr(args, "expected_packet_id", "") or ""))
         else:
             out = {"stats": q.stats(), "items": [
                 {"packet_id": pid, "state": e["state"],
@@ -830,7 +844,8 @@ def cmd_b_review(args: argparse.Namespace) -> int:
                 for pid, e in q.items.items()]}
     except (ValueError, OSError, RuntimeError, _json.JSONDecodeError) as exc:
         print(_json.dumps({"tool": "aether.b_review",
-                           "review_origin": "r281_b_human_review",
+                           "review_origin": AUTO_REVIEW_ORIGIN if auto else "r281_b_human_review",
+                           "policy": AUTO_POLICY if auto else "",
                            "meaning": "REVIEW_FAIL_CLOSED",
                            "error": str(exc)[:400]}, ensure_ascii=False, indent=2))
         print(f"⛔ b-review 拒绝（fail-closed）：{str(exc)[:200]}", file=sys.stderr)
@@ -3134,17 +3149,21 @@ def build_parser() -> argparse.ArgumentParser:
                     help="可选：把候选补丁全文与 human fix 落盘供独立 verifier 重排抽检（默认 off）")
     br.add_argument("--out", default="", help="产物 JSON 路径（判据看此文件，不是退出码）")
     bv = _sub("b-review",
-              help="r281 B 候选池人工审阅队列（推翻 r179 审阅封存红线；判据守恒、不自动合入）")
+              help="r281/r282 B 候选池审阅队列（r282 确定性自动审阅、零 LLM、别靠人；判据守恒、不自动合入）")
     bv.add_argument("--queue", required=True,
                     help="审阅队列账本 JSON 路径（显式传入，无默认落盘位置）")
     act = bv.add_mutually_exclusive_group(required=True)
     act.add_argument("--packet-from", default="",
                      help="从 b-repair 产物 JSON 生成审阅包并入队")
-    act.add_argument("--decide", default="", help="对已入队 packet_id 写人工签核")
+    act.add_argument("--decide", default="", help="对已入队 packet_id 写签核")
     act.add_argument("--stats", action="store_true", help="打印队列两本账读数")
+    bv.add_argument("--auto-decide", action="store_true",
+                    help="r282 用确定性规则自动审阅（零 LLM、别靠人；approve 仅记账不合入）")
+    bv.add_argument("--equivalence-from", default="",
+                    help="r279 独立行为等价 verifier 产物 JSON（自动 approve 的必要条件）")
     bv.add_argument("--patches-dir", default="", help="候选补丁目录（配合 --packet-from）")
     bv.add_argument("--decision", choices=("approve", "reject", "defer"),
-                    default="defer", help="签核决定（默认 defer；approve 仅记账不合入）")
+                    default="defer", help="人工签核决定（默认 defer；approve 仅记账不合入）")
     bv.add_argument("--reviewer", default="", help="签核人（必填才能签核）")
     bv.add_argument("--reason", default="", help="签核理由")
     bv.add_argument("--expected-packet-id", default="",
