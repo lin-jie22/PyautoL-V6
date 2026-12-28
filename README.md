@@ -13712,3 +13712,11 @@ MEMORY §4 残留最后两项，最终收口报告 `:114` 原文并列登记。�
 - 三例读数：`attrs_af9c510` 27/27 HTTP ok 但仅 1/15 shape_ok、0/15 f2p、唯一候选等价 `collect_error` ⇒ 自动 `reject`（`NO_CANDIDATE_PASSED_ALL_GATES`，生成侧单次波动不外推）；`boltons_f5f5cd8` 首跑 HTTP 500 `操作失败` 记 `SUPPLY_FAILURE_NOT_COVERAGE_ZERO`，原参数补跑 20/20 ok、4/15 f2p、4/4 行为等价 ⇒ 自动 `approve` 并合入 `r01_L58_s0_round0.py`（before 50/1 → after 51/0，`fail_to_pass`/`proof_ok=true`）；`more-itertools_edb3346` 23/23 ok、3/15 f2p、3/3 行为等价 ⇒ 自动 `approve` 并合入 `r01_L73_s0_round0.py`（before 575/1 → after 576/0，`fail_to_pass`/`proof_ok=true`）。
 - 队列 `v6_b_review_queue.json` 共 4 份审阅包（r283 1 + r284 3）：`n_auto_approved=3 / n_auto_rejected=1 / n_auto_merge_proven=3 / n_proof_failed=0`；三份新增合入均 `auto_merge=true`、`origin_promoted=true`、`origin=real_auto_fix`、`judgment_changed=false`、`default_chain_connected=false`、`ci_connected=false`、`llm_used=false`，合入字节与 bug 态原字节存 `v6_b_merge_backups/<pid>/`。
 - **两本账**：B 显式通道累计 4 例 `AUTO_MERGE_PROVEN`；V6 evolve/discover 默认链与 CI 生产端到端真修复仍 0；判据/caliber/`81dd4c40`/r250 三锁零改；X73 登记。
+
+### 242. r285 默认链和 CI 生产端到端真修复补跑（2026-12-28）
+
+- 用户「V6 默认链和 CI 生产端到端真修复也补跑一遍」。零产品/判据/caliber/`81dd4c40`/r250 三锁改动，V6 HEAD `84d5801` 与三真仓基线锚 `4e5faa3`/`67fcf64`/`97f8d17` 不变；所有读数落 `/tmp/v6_r285_*` 与隔离 root。
+- **CI 生产判据链**（逐字按 `.github/workflows/verify.yml` 原参数）：`verify_real_test_pair` 三仓 boltons `6/6`、`attrs` `7/10`、`more-itertools` `11/12` 共 **24/28 f2p**；`gate_real_test_pair` `GATE PASS`、`F2P_MIN=1 ERR_MAX=2 origin=real_test_pair` 恒不升、每份 verdict 明示「真实测试 fail→pass 判据验证；非 V6 自动修复；不报生产端到端收益」。判据面健康 ≠ V6 自动修好。
+- **默认链**：`discover` 默认三仓 `n_f2p=1/0/0`（形态门 fail-closed `data_not_literal` 430/0/85）；`discover --repair` boltons `n_found=1`（`eof-guard@181`，无真仓全测试套件验真、无 origin 升级，`found` 不算真修复）；`evolve` 默认隔离 root `rc=0`、`commits.total=1 generalize`（合成 `textscore`/`eventflow` harness、`stateful_eval=False`、模板 proposer、零补丁落盘出口）。
+- **实验态对拍（r220 原参数）**：`probe_auto_unlock --reach` 三仓 40 ⇒ 严格修好仍 **2/120**（`c1c25da` exact_file、`766b554` same_core_fix；`5eb6cc0` partial_overlap/S5_full 不算修好），对拍 `census_*_40.json` 仅 1+2+0 处预期差异、与 r220 逐字一致；`probe_upper_bound` **1/6**（`A-93185b2`）。
+- **两本账**：V6 默认链与 CI 的生产端到端真修复仍 **0**（判据从严 + 生产链不启用的正确读数）；B 显式通道累计 4 例 `AUTO_MERGE_PROVEN` 分账不合并；全量 `159/0 ok=true`、claim `74/74`；X74 登记。
