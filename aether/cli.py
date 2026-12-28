@@ -793,50 +793,70 @@ def cmd_b_repair(args: argparse.Namespace) -> int:
 
 
 def cmd_b_review(args: argparse.Namespace) -> int:
-    """r281/r282 B 候选池审阅（r282 确定性自动审阅、零 LLM、别靠人）。
+    """r281/r282/r283 B 候选池审阅与自动合入（r283 promote-after-proof 升 origin）。
 
-    显式子命令，默认 off、不进 evolve/discover 默认链与 CI；入队/审阅严格
-    分账，自动 `approve` 只写审阅账本回执，绝不升 origin / 自动合入 / 改判据。
+    显式子命令，默认 off、不进 evolve/discover 默认链与 CI；入队/审阅/合入严格
+    分账：自动 `approve` 只是放行，只有 `--auto-merge` 且合入前后同源真跑验真
+    通过才写 `auto_merge=True` 与 `origin=real_auto_fix`；验真失败原子回滚。
     退出码只表示命令执行成败（第 102 条），业务状态看产物 JSON。
     """
     import json as _json
     from pathlib import Path as _Path
     from .b_review import (
-        AUTO_POLICY, AUTO_REVIEW_ORIGIN, ReviewQueue, build_review_packet,
+        AUTO_POLICY, AUTO_REVIEW_ORIGIN, MERGE_ORIGIN, ReviewQueue,
+        build_review_packet,
     )
 
     queue_path = str(getattr(args, "queue", "") or "")
     auto = bool(getattr(args, "auto_decide", False))
+    merge = bool(getattr(args, "auto_merge", False))
     try:
-        if auto and getattr(args, "stats", False):
-            raise ValueError("AUTO_DECIDE_WITH_STATS: --stats 不接受 --auto-decide")
+        if (auto or merge) and getattr(args, "stats", False):
+            raise ValueError("AUTO_WITH_STATS: --stats 不接受 --auto-decide/--auto-merge")
+        if merge and not (getattr(args, "packet_from", "")
+                          or getattr(args, "decide", "")):
+            raise ValueError("AUTO_MERGE_TARGET_MISSING: 需 --packet-from 或 --decide")
         eq_path = str(getattr(args, "equivalence_from", "") or "")
         eq = _json.loads(_Path(eq_path).read_text(encoding="utf-8")) if eq_path else None
+        patches_dir = str(getattr(args, "patches_dir", "") or "")
+        backup_dir = str(getattr(args, "backup_dir", "") or "")
         q = ReviewQueue(queue_path)
+
+        def _do_merge(pid: str) -> Dict[str, Any]:
+            return q.auto_merge(pid, patches_dir=patches_dir,
+                                backup_dir=backup_dir, equivalence=eq)
+
         if getattr(args, "packet_from", ""):
             src = _Path(str(args.packet_from))
             rec = _json.loads(src.read_text(encoding="utf-8"))
-            packet = build_review_packet(
-                rec, patches_dir=str(getattr(args, "patches_dir", "") or ""))
+            packet = build_review_packet(rec, patches_dir=patches_dir)
             if packet["reviewable"]:
                 enq = q.add(packet)
                 out = {"enqueue": enq}
                 if auto:
                     out["auto_decision"] = q.auto_decide(
                         enq["packet_id"], equivalence=eq)
+                if merge:
+                    out["auto_merge_result"] = _do_merge(enq["packet_id"])
             else:
                 out = {"packet": packet, "enqueued": False,
                        "reason": packet["not_reviewable_reason"]}
         elif getattr(args, "decide", ""):
+            pid = str(args.decide)
             if auto:
-                out = q.auto_decide(str(args.decide), equivalence=eq)
-            else:
+                out = q.auto_decide(pid, equivalence=eq)
+            elif not merge:
                 out = q.decide(
-                    str(args.decide),
+                    pid,
                     decision=str(getattr(args, "decision", "defer") or "defer"),
                     reviewer=str(getattr(args, "reviewer", "") or ""),
                     reason=str(getattr(args, "reason", "") or ""),
                     expected_packet_id=str(getattr(args, "expected_packet_id", "") or ""))
+            else:
+                out = {"packet_id": pid}
+            if merge:
+                out["auto_merge_result"] = _do_merge(
+                    out.get("packet_id") or pid)
         else:
             out = {"stats": q.stats(), "items": [
                 {"packet_id": pid, "state": e["state"],
@@ -845,8 +865,9 @@ def cmd_b_review(args: argparse.Namespace) -> int:
     except (ValueError, OSError, RuntimeError, _json.JSONDecodeError) as exc:
         print(_json.dumps({"tool": "aether.b_review",
                            "review_origin": AUTO_REVIEW_ORIGIN if auto else "r281_b_human_review",
+                           "merge_origin": MERGE_ORIGIN if merge else "",
                            "policy": AUTO_POLICY if auto else "",
-                           "meaning": "REVIEW_FAIL_CLOSED",
+                           "meaning": "AUTO_MERGE_FAIL_CLOSED" if merge else "REVIEW_FAIL_CLOSED",
                            "error": str(exc)[:400]}, ensure_ascii=False, indent=2))
         print(f"⛔ b-review 拒绝（fail-closed）：{str(exc)[:200]}", file=sys.stderr)
         return 2
@@ -3149,7 +3170,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="可选：把候选补丁全文与 human fix 落盘供独立 verifier 重排抽检（默认 off）")
     br.add_argument("--out", default="", help="产物 JSON 路径（判据看此文件，不是退出码）")
     bv = _sub("b-review",
-              help="r281/r282 B 候选池审阅队列（r282 确定性自动审阅、零 LLM、别靠人；判据守恒、不自动合入）")
+              help="r281/r282/r283 B 候选池审阅与自动合入（r283 真跑验真后升 origin；判据守恒）")
     bv.add_argument("--queue", required=True,
                     help="审阅队列账本 JSON 路径（显式传入，无默认落盘位置）")
     act = bv.add_mutually_exclusive_group(required=True)
@@ -3159,9 +3180,13 @@ def build_parser() -> argparse.ArgumentParser:
     act.add_argument("--stats", action="store_true", help="打印队列两本账读数")
     bv.add_argument("--auto-decide", action="store_true",
                     help="r282 用确定性规则自动审阅（零 LLM、别靠人；approve 仅记账不合入）")
+    bv.add_argument("--auto-merge", action="store_true",
+                    help="r283 对自动放行候选自动合入并升 origin（须真跑验真通过，失败自动回滚）")
+    bv.add_argument("--backup-dir", default="",
+                    help="合入前原文件备份根目录（--auto-merge 必填，供原子回滚）")
     bv.add_argument("--equivalence-from", default="",
                     help="r279 独立行为等价 verifier 产物 JSON（自动 approve 的必要条件）")
-    bv.add_argument("--patches-dir", default="", help="候选补丁目录（配合 --packet-from）")
+    bv.add_argument("--patches-dir", default="", help="候选补丁目录（配合 --packet-from / --auto-merge）")
     bv.add_argument("--decision", choices=("approve", "reject", "defer"),
                     default="defer", help="人工签核决定（默认 defer；approve 仅记账不合入）")
     bv.add_argument("--reviewer", default="", help="签核人（必填才能签核）")
