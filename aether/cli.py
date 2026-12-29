@@ -654,11 +654,13 @@ def cmd_sideeffect(args: argparse.Namespace) -> int:
 
 
 def cmd_discover(args: argparse.Namespace) -> int:
-    """r164：从真实 repo git 历史自动发现候选缺陷测试（独立子命令）。
+    """r164/r286：从真实 repo git 历史自动发现候选缺陷测试（默认真仓链）。
 
     ⛔ 退出码只表示命令执行成败（第 102 条）；「发现到几条」看产物 JSON 的
        `scan` / `candidates` / `unknowns`，候选为空不等于无缺陷（契约⑤）。
-    ⛔ 不进 evolve 默认路径，cmd_evolve 零引用。
+    ⛔ 不进 evolve 合成默认路径，cmd_evolve 零引用；r286 把 B 通道
+       接线进本真仓默认链 `discover --repair`（追加 `b_default_chain` 段，
+       原字段逐字不变），CI 与 evolve 合成 harness 零触碰。
     """
     from pathlib import Path as _Path
     from .defect_discovery import discover_candidates, run_discover_and_repair
@@ -673,6 +675,29 @@ def cmd_discover(args: argparse.Namespace) -> int:
             rep = run_discover_and_repair(
                 repo, max_cands=int(getattr(args, "max_cands", 400) or 400),
                 max_runs=int(getattr(args, "max_runs", 200) or 200), **common)
+            #: r286 默认真仓链 B 接线：原字段逐字不动，只追加 b_default_chain。
+            #: 显式路径/供给缺失显式记账 *_NOT_COVERAGE_ZERO，绝不冒充覆盖 0。
+            b_mode = str(getattr(args, "b_repair_mode", "on") or "on").lower()
+            if b_mode not in ("on", "off"):
+                raise SystemExit("--b-repair-mode 只能是 on|off")
+            if b_mode == "on":
+                from .default_chain_repair import run_discover_b_repair
+                rep["b_default_chain"] = run_discover_b_repair(
+                    repo, subdir=common["subdir"], limit=common["limit"],
+                    timeout=common["timeout"],
+                    runner=str(getattr(args, "runner", "") or ""),
+                    queue_path=str(getattr(args, "queue", "") or ""),
+                    backup_dir=str(getattr(args, "backup_dir", "") or ""),
+                    patches_dir=str(getattr(args, "patches_dir", "") or ""),
+                    suite=str(getattr(args, "suite", "tests/") or "tests/"),
+                    model=str(getattr(args, "model", "") or ""),
+                    n_locations=int(getattr(args, "n_locations", 5) or 5),
+                    m_per_location=int(getattr(args, "m_per_location", 3) or 3),
+                    max_bugs=int(getattr(args, "max_bugs", 0) or 0))
+            else:
+                rep["b_default_chain"] = {
+                    "enabled": False, "default_chain_connected": False,
+                    "note": "r286 B 默认真仓链显式关闭，逐字复现 r165 口径"}
         else:
             rep = discover_candidates(repo, **common)
     except (ValueError, OSError) as exc:
@@ -3119,6 +3144,20 @@ def build_parser() -> argparse.ArgumentParser:
                     help="全链：发现候选后直接搜修复（默认 off，逐条 verdict 看产物）")
     dc.add_argument("--max-cands", default="400")
     dc.add_argument("--max-runs", default="200")
+    #: r286 默认真仓链 B 接线：默认启用，但真跑所需路径无默认值且供给失败
+    #: 显式记账，不接 CI 与 evolve 合成 harness，判据/caliber 零改。
+    dc.add_argument("--b-repair-mode", choices=("on", "off"), default="on",
+                    help="r286 默认真仓链：--repair 时接 B 生成→自动审阅→自动合入验真")
+    dc.add_argument("--runner", default="",
+                    help="外部 pytest 可执行（B 默认链真跑必需，无机器路径默认值）")
+    dc.add_argument("--queue", default="", help="默认链审阅队列显式路径")
+    dc.add_argument("--backup-dir", default="", help="合入前原字节显式备份目录")
+    dc.add_argument("--patches-dir", default="", help="候选补丁落盘目录")
+    dc.add_argument("--suite", default="tests/", help="独立等价 verifier 的测试目录")
+    dc.add_argument("--model", default="", help="B 候选生成模型（默认 B_CANDIDATE_PROFILE）")
+    dc.add_argument("--n-locations", default="5")
+    dc.add_argument("--m-per-location", default="3")
+    dc.add_argument("--max-bugs", default="0", help="最多真跑的互异 bug 数（0=全部）")
     dc.add_argument("--out", default="", help="产物 JSON 路径（判据看此文件，不是退出码）")
     rs = _sub("repair-synthetic",
               help="合成 bug 闭环端到端（独立账本；bug_origin 恒 synthetic，不宣称修真实 bug）")
