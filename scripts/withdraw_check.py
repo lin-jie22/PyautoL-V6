@@ -34,6 +34,11 @@ from withdraw_cases import CASES, DURATIONS, NON_WITHDRAWABLE, UNVERIFIED_REPLAY
 ROOT = Path(__file__).resolve().parents[1]
 TRACEBACK = "Traceback (most recent call last)"
 SENTINELS = ("contract_assert_wiring_test.py", "contract_check_test.py")
+#: r294 B3-3：W126 撤回 aether/check.py 目录检查时 contract_check_test.py 同源转红，
+#: 不能充当跨组哨兵；替换为基线全绿且在 W126 注入下全绿的 contract_caliber_test.py。
+SENTINEL_OVERRIDES: Dict[str, Tuple[str, ...]] = {
+    "W126": ("contract_assert_wiring_test.py", "contract_caliber_test.py"),
+}
 
 
 def sha12(path: Path) -> str:
@@ -44,7 +49,8 @@ def parse_contract_output(txt: str) -> Dict[str, Any]:
     """D6：兼容 `PASS `/`FAIL ` 与 `✅ `/`❌ ` 两套输出风格，汇总行不计入逐条。"""
     lines = [ln.strip() for ln in txt.splitlines()]
     fails = [ln for ln in lines if ln.startswith("FAIL ")
-             or (ln.startswith("❌ ") and "项未通过" not in ln)]
+             or (ln.startswith("❌ ") and "项未通过" not in ln
+                 and not re.match(r"^❌\s+[1-9]\d*\s*项失败\s*[:：]", ln))]
     passes = [ln for ln in lines if ln.startswith("PASS ")
               or (ln.startswith("✅ ") and "全部通过" not in ln)]
     fail_names = [ln[5:].strip() if ln.startswith("FAIL ") else ln[2:].strip()
@@ -52,18 +58,24 @@ def parse_contract_output(txt: str) -> Dict[str, Any]:
     summary_fails: List[str] = []
     in_summary = False
     for ln in lines:
-        if "项未通过" in ln:
+        if "项未通过" in ln or re.match(r"^结果[:：]\s*FAIL\s+[1-9]\d*", ln):
             in_summary = True
             continue
         if in_summary and ln.startswith("- "):
             summary_fails.append(ln[2:].strip())
     if summary_fails:
         fail_names = summary_fails
+    #: r294 B3-1：以 10 条实测真实汇总句式扩展识别，仍要求显式失败汇总标记
+    #: （不放宽为「无 ok_line 即视为有汇总」；FAILS= 必须非空、未通过必须带列表）。
     summary_rx = re.compile(
-        r"(?:共\s*)?\d+\s*(?:项|条)\s*(?:失败|未通过|未过)"
-        r"|(?:契约失败|失败)\s*\d+\s*(?:项|条)"
+        r"(?:共\s*)?[1-9]\d*\s*(?:项|条)\s*(?:失败|未通过|未过)"
+        r"|(?:契约失败|失败)\s*[1-9]\d*\s*(?:项|条)"
         r"|FAILED:|\d+/\d+\s+passed|\b\d+\s+FAILED\b"
-        r"|\bpass\s*=\s*\d+\s+fail\s*=\s*\d+")
+        r"|\bpass\s*=\s*\d+\s+fail\s*=\s*\d+"
+        r"|\bFAILS=(?!\[\])[^\s]"
+        r"|有失败\s+[^\[\n]*[1-9]\d*\s*项"
+        r"|未通过\s+\[\s*['\"]"
+        r"|结果[:：]\s*FAIL\s+[1-9]\d*")
     return {
         "ok_line": "✅ 全部通过" in txt or "✅ 全过" in txt or "契约全部通过" in txt,
         "has_fail_summary": bool(summary_rx.search(txt)),
@@ -123,7 +135,7 @@ def verify_static(root: Path = ROOT) -> Dict[str, Any]:
     if uv & set(NON_WITHDRAWABLE):
         bad.append("UNVERIFIED_REPLAY 与 NON_WITHDRAWABLE 重叠")
     replay_tags = {c[0] for c in CASES} - uv
-    if len(replay_tags) != 99 or len(uv) != 15 or len(NON_WITHDRAWABLE) != 33:
+    if len(replay_tags) != 114 or len(uv) != 0 or len(NON_WITHDRAWABLE) != 33:
         bad.append(f"四类分账失衡 {len(replay_tags)}/{len(uv)}/{len(NON_WITHDRAWABLE)}")
     cache: Dict[str, str] = {}
     for case in CASES:
@@ -211,9 +223,10 @@ class Mutator:
         return all(sha12(self.wt / rel) == rec["sha"] for rel, rec in man.items())
 
 
-def sentinels_for(target: str) -> Tuple[str, ...]:
-    """D8：哨兵排除目标契约自身（否则目标=哨兵时恒判误伤）。"""
-    return tuple(s for s in SENTINELS if s != target)
+def sentinels_for(target: str, tag: str = "") -> Tuple[str, ...]:
+    """D8：哨兵排除目标契约自身；r294 支持逐 case 显式替代哨兵（不放宽判据）。"""
+    pool = SENTINEL_OVERRIDES.get(tag, SENTINELS)
+    return tuple(s for s in pool if s != target)
 
 
 def run_one_contract(wt: Path, rel: str, timeout: int = 600) -> Tuple[int, Dict[str, Any]]:
@@ -239,7 +252,7 @@ def replay_one(mut: Mutator, case: tuple, timeout: int = 600) -> Dict[str, Any]:
         judge, reason = judge_precise_red(out, expect_kw, coupled)
         sentinels = {}
         if judge:
-            for s in sentinels_for(target):
+            for s in sentinels_for(target, tag):
                 try:
                     s_rc, _ = run_one_contract(mut.wt, "tests/" + s, timeout)
                 except subprocess.TimeoutExpired as exc:

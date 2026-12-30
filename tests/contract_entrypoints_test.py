@@ -374,6 +374,11 @@ def main():
                 time.sleep(0.25)
         ck("G1 服务起来了（透传出来的命令行真的能跑）", up)
         if not up:
+            #: r294 B3-1：与其余失败路径一致，提前返回前必须打印失败汇总行
+            #: （只补装置输出，不动任何断言与判据语义）。
+            print(f"\n❌ {len(FAILS)} 项失败：")
+            for f in FAILS:
+                print(f"   ✗ {f}")
             return 1
         try:
             _opener.open(base + "/api/health", timeout=5).read()

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""V6 可复跑一致性判据（r270，承 r269 改写、r268 99 条冻结撤回锚）。
+"""V6 可复跑一致性判据（r270，承 r269 改写、r268 锚；r294 B3 重冻结为 114 精确锚全集）。
 
-命题（改写版）：把 r268 已校准冻结的 99 条精确撤回锚（withdraw_check.active_cases()）
+命题（改写版）：把已校准冻结的 114 条精确撤回锚（REFERENCE_CASES = CASES - NON_WITHDRAWABLE）
 作为外部于被测实现的抗退化探针集，对任意候选 tree 做「快检判决」与「权威全量判决」
 的可复跑一致性判定。三层同时成立才算命题成立：
 
@@ -11,7 +11,7 @@
      任一样本未精确转红 ⇒ 一致性未证立（判据红，不放宽 D7 救回，也不臆造全量读数）。
   L2 洁净态（零假阳性）：同一 tree 上冻结 20 条目标契约全绿，且只读权威全量读数
      `ok=True`、`counts.fail=0`、HEAD 匹配；两侧同绿。
-  L3 非平凡性反证组：P1 恒真快检代入 L1 必败；P2 随机 10/99 锚对照必败；
+  L3 非平凡性反证组：P1 恒真快检代入 L1 必败；P2 随机 10/114 锚对照必败；
      P3 纯注释安慰剂臂必须「快检绿 ∧ 全量绿」。
 
 射程边界（显式，不外推）：L1 只覆盖冻结的 20 条探针与其目标契约面；
@@ -53,16 +53,22 @@ R268_AUTHORITY_SHA256 = "32e8cd4d88544b1d"  # 历史参考基线，不作唯一�
 PLACEBO_COMMENT = "# r270 placebo arm: comment-only, implementation bytes unchanged\n"
 
 # 确定性分层冻结清单：agent.py 6 抽 2（W001/W125）+ 其余 93 条按 tag 步长 5 取 18 条。
-# 由 derived_sample_tags() 复算校验，禁止看结果后换样本。
+#: r294 B3 重冻结（用户拍板）：派生基准钉为固定 114 精确锚全集（CASES - NON_WITHDRAWABLE），
+#: 不再随 UNVERIFIED_REPLAY 的分账变动而漂移。写入前按确定性分层冻结，禁止看结果后换样本。
+REFERENCE_CASES: Tuple[tuple, ...] = tuple(
+    c for c in W.CASES if c[0] not in W.NON_WITHDRAWABLE
+)
+
+# 由 derived_sample_tags(REFERENCE_CASES) 复算校验，禁止看结果后换样本。
 FROZEN_SAMPLE_TAGS: Tuple[str, ...] = (
     "W001", "W125",
-    "W003", "W011", "W019", "W025", "W034", "W045", "W053", "W059",
-    "W065", "W072", "W081", "W093", "W099", "W110", "W115", "W124",
-    "W134", "W139",
+    "W003", "W012", "W022", "W032", "W039", "W046", "W054", "W062",
+    "W069", "W076", "W083", "W093", "W100", "W112", "W118", "W127",
+    "W136", "W142",
 )
 def derived_random_controls(cases: Optional[Sequence[tuple]] = None) -> Tuple[str, ...]:
     """确定性 P2 对照：排除冻结 20 条后按 tag 步长 7 取 10 条（与样本集零重叠）。"""
-    cs = W.active_cases() if cases is None else list(cases)
+    cs = REFERENCE_CASES if cases is None else list(cases)
     rest = sorted(c[0] for c in cs if c[0] not in FROZEN_SAMPLE_TAGS)
     step = len(rest) // RANDOM_SUBSET
     return tuple(rest[i * step] for i in range(RANDOM_SUBSET))
@@ -72,8 +78,8 @@ RANDOM_CONTROL_TAGS: Tuple[str, ...] = derived_random_controls()
 
 
 def derived_sample_tags(cases: Optional[Sequence[tuple]] = None) -> Tuple[str, ...]:
-    """从 active_cases() 确定性复算冻结清单（写入前冻结，不得事后换样本）。"""
-    cs = W.active_cases() if cases is None else list(cases)
+    """从 REFERENCE_CASES（114 精确锚全集）确定性复算冻结清单（写入前冻结，不得事后换样本）。"""
+    cs = REFERENCE_CASES if cases is None else list(cases)
     agent = sorted(c[0] for c in cs if c[1] == AGENT_REL)
     rest = sorted(c[0] for c in cs if c[1] != AGENT_REL)
     n_rest = N_SAMPLES - len(AGENT_ANCHOR_PICK)
@@ -82,16 +88,16 @@ def derived_sample_tags(cases: Optional[Sequence[tuple]] = None) -> Tuple[str, .
 
 
 def verify_frozen_sample(root: Path = ROOT) -> Dict[str, Any]:
-    """静态：清单与复算规则逐字一致、全部在 99 锚内、无重复、锚点唯一、无哨兵混淆。"""
+    """静态：清单与复算规则逐字一致、全部在 114 精确锚全集内、无重复、锚点唯一、无哨兵混淆。"""
     bad: List[str] = []
-    active = {c[0]: c for c in W.active_cases()}
+    active = {c[0]: c for c in REFERENCE_CASES}
     if len(FROZEN_SAMPLE_TAGS) != N_SAMPLES or len(set(FROZEN_SAMPLE_TAGS)) != N_SAMPLES:
         bad.append(f"冻结样本数/去重异常 {len(FROZEN_SAMPLE_TAGS)}")
     if tuple(FROZEN_SAMPLE_TAGS) != derived_sample_tags():
         bad.append("冻结清单与确定性分层规则不一致（疑似事后换样本）")
     missing = [t for t in FROZEN_SAMPLE_TAGS if t not in active]
     if missing:
-        bad.append("样本不在 99 精确锚内：" + ",".join(missing))
+        bad.append("样本不在 114 精确锚全集内：" + ",".join(missing))
     uv_hit = sorted(set(FROZEN_SAMPLE_TAGS) & set(UNVERIFIED_REPLAY))
     if uv_hit:
         bad.append("样本命中 UNVERIFIED_REPLAY：" + ",".join(uv_hit))
@@ -294,7 +300,7 @@ def run_consistency(tree: Path, authority_path: Path, timeout: int = 600,
     auth = load_authority(authority_path, head)
     if not auth["ok"]:
         return {"ok": False, "fail_closed": True, "stage": "authority", "authority": auth}
-    by_tag = {c[0]: c for c in W.active_cases()}
+    by_tag = {c[0]: c for c in REFERENCE_CASES}
     cases = [by_tag[t] for t in FROZEN_SAMPLE_TAGS]
 
     stamp = f"r270_{os.getpid()}"

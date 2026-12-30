@@ -35,10 +35,10 @@ CASES = [
     ('W035', 'scripts/probe_default_effect.py', '\n                    if n.args and isinstance(n.args[0], ast.Constant):', '\n                    if False:\n', 'contract_default_effect_test.py', ["F1 caliber 14 项磁盘 hash 全对拍（189–191 存档零回写，登记簿键身份冻结） | ['scripts/probe_default_effect.py']", 'FAILS=F1 caliber 14 项磁盘 hash 全对拍（189–191 存档零回写，登记簿键身份冻结）'], []),
     ('W037', 'aether/repair.py', '\n        if isinstance(spec, Mapping):', '\n        if False:\n', 'contract_difficulty_test.py', ["I1 ⛔ FrozenTask 也要能取出源码 ⇒ labels 非空（生产走的正是这条路；旧写法 isinstance(spec, dict) ⇒ 恒空） {'env_id': 'textscore', 'labels': {}, 'n_easy': 0, 'n_hard': 0, 'spread': False, 'note': 'held-out 只有单一难度 ⇒ 判别力不足，它会放行「只会修这类题」的候选'}", "I2 两种输入类型标签一致 ⇒ 判据不因输入类型而漂移 {} vs {'textscore::m2': 'easy', 'textscore::m3': 'easy', 'textscore::m5': 'easy', 'textscore::m8': 'hard', 'textscore::m10': 'hard'}"], []),
     ('W038', 'aether/interop.py', '\n    if not isinstance(items, list):', '\n    if True:\n', 'contract_discover_test.py', ['C5 load_manifest 真的收下了（逐条成功、零 skip）', 'C7 而且那份清单真能被 `caps list` 装载并列出'], []),
-    ('W039', 'aether/embeddings.py', '\n    if token:', '\n    if False:\n', 'contract_embed_auth_test.py', ["A2 probe 的请求头真带 Authorization: Bearer <key> {'accept-encoding': 'identity', 'content-length': '34', 'host': '127.0.0.1:57005', 'user-agent': 'Python-urllib/3.13', 'content-type': 'application/json', 'connection': 'close'}", "A4 embed 路径也带鉴权头（不是只有 probe 带） {'accept-encoding': 'identity', 'content-length': '35', 'host': '127.0.0.1:57005', 'user-agent': 'Python-urllib/3.13', 'content-type': 'application/json', 'connection': 'close'}"], []),
+    ('W039', 'aether/embeddings.py', '\n    if token:', '\n    if False:\n', 'contract_embed_auth_test.py', ["A2 probe 的请求头真带 Authorization: Bearer <key>", "A4 embed 路径也带鉴权头（不是只有 probe 带）"], []),
     ('W040', 'aether/memory.py', '\n            if query_embed_failed:', '\n            if False:\n', 'contract_embedding_test.py', ['B8 且真的走了关键词-only 路径（不是静默返回空表） hits=0'], []),
     ('W041', 'aether/entry.py', '\n    if not hasattr(ns, "log_json"):', '\n    if False:\n', 'contract_entrypoints_test.py', ['G1 服务起来了（透传出来的命令行真的能跑）'], []),
-    ('W043', 'aether/cli.py', '\n    if _roles["frozen_only"]:', '\n    if False:\n', 'contract_env_roles_test.py', ['B5 stderr 里明说了「其余只进非回归闸」（人能看见，不只账本能）  ⟵ 01:47:05 INFO    aether.cli │ 💾 记忆装载：no_snapshot（首次运行，从空记忆开始）', '1 项失败：B5 stderr 里明说了「其余只进非回归闸」（人能看见，不只账本能）'], []),
+    ('W043', 'aether/cli.py', '\n    if _roles["frozen_only"]:', '\n    if False:\n', 'contract_env_roles_test.py', ['B5 stderr 里明说了「其余只进非回归闸」（人能看见，不只账本能）', '1 项失败：B5 stderr 里明说了「其余只进非回归闸」（人能看见，不只账本能）'], []),
     ('W044', 'aether/synthesize.py', '\n    if blew and not se_blew:', '\n    if False:\n', 'contract_eof_guard_test.py', ['H5 ⛔ 非 sideeffect 的 prelude 失败仍 S0_blew 停机（豁免不越界） — base=-1 gate=S0_blew found=False'], []),
     ('W045', 'aether/evolution.py', '\n            if e.startswith("checks_failed:"):', '\n            if False:\n', 'contract_evidence_granularity_test.py', ['A3 但类别与数量必须保留（粗化 ≠ 清空）'], []),
     ('W046', 'aether/providers.py', '\n        if kind == "missing_tool":', '\n        if False:\n', 'contract_evolution_test.py', ['I2 ⛔ 提议开的是**真正缺的**工具（不是写死的 read_file）', 'I3 该变异真的落在 tools 层（L2 被碰到，不是空转）'], []),
@@ -75,7 +75,7 @@ CASES = [
     ('W082', 'scripts/probe_nogold_gap.py', '\n        if k == "ok_nogold":', '\n        if False:\n', 'contract_nogold_gap_test.py', ["C1 caliber 9 项与磁盘逐字对拍（含尺子自身；登记簿/环境合法漂移归一） | ['aether/environment.py', 'scripts/probe_nogold_gap.py']", 'FAILS=C1 caliber 9 项与磁盘逐字对拍（含尺子自身；登记簿/环境合法漂移归一）'], []),
     ('W083', 'aether/nongression.py', '\n        if self.baseline.superseded:', '\n        if False:\n', 'contract_nongression_test.py', ['E4 拿已 supersede 的基线比对 ⇒ 被拒绝'], []),
     ('W085', 'aether/novelty.py', '\n    if hid == str(h.harness_id):', '\n    if False:\n', 'contract_novelty_test.py', ["A4 空变异 ⇒ no_change 且 blocks（与父状态逐字相同，不是'新的'）  ok", '1 条未过：'], []),
-    ('W086', 'aether/memory.py', '\n            if len(note.embedding):', '\n            if False:\n', 'contract_observability_test.py', ["C2 load_for_reindex 装载内容并丢弃全部旧向量 {'path': '/var/folders/x7/pt_pky992jv04px88bwyxh140000gn/T/tmp4pyqgq8z/memory.json', 'loaded': 2, 'dropped_vectors': 0, 'rejected_unverified': 0, 'reasons': [], 'from_embedder': 'synonym:64', 'from_dim': 64, 'tags_deduped': 0, 'note': '装载 2 条内容（丢弃 0 条旧向量）⇒ **必须立刻 reindex()**'}"], []),
+    ('W086', 'aether/memory.py', '\n            if len(note.embedding):', '\n            if False:\n', 'contract_observability_test.py', ["C2 load_for_reindex 装载内容并丢弃全部旧向量"], []),
     ('W088', 'aether/generalization.py', '\n        if not vs:', '\n        if True:\n', 'contract_overfit_provenance_test.py', ['L6.1 前提：这一发走的是**另一个**分支（否则对拍是恒等断言） verdict=overfit', 'L6.5 ⛔ 分支不同**只因 ho 增益符号**（判据在临界点两侧的读数同形） 0.0 vs 0.0', "2 条失败：['L6.1 前提：这一发走的是**另一个**分支（否则对拍是恒等断言）', 'L6.5 ⛔ 分支不同**只因 ho 增益符号**（判据在临界点两侧的读数同形）']"], []),
     ('W089', 'aether/extract.py', '\n                    if len(parts) > 1:', '\n                    if False:\n', 'contract_package_load_test.py', ["F2 绝对包内导入（import + from） ['a', 'b', 'e', 'z']"], []),
     ('W091', 'scripts/probe_policy_binding.py', '\n        if not any(isinstance(a, ast.Name) and a.id == "policy" for a in args):', '\n        if False:\n', 'contract_policy_binding_test.py', ['F3 ⛔ 同源实算 A/B 账逐字段对拍零差异', '有失败 A–E 162 项 + F 组 6 项'], []),
@@ -101,7 +101,7 @@ CASES = [
     ('W118', 'aether/serve.py', '\n    if callable(d):', '\n    if False:\n', 'contract_serve_test.py', ['✗ F3 `_event_dict` 能吃下 slots dataclass（不会被 __dict__ 打 500）  ← {}'], []),
     ('W120', 'aether/sideeffect_cli.py', '\n    if not built["valid"]:', '\n    if False:\n', 'contract_sideeffect_cli_test.py', ['E1 缺陷源当健康源 ⇒ probe_failed — no_fix', '失败 1 项：E1 缺陷源当健康源 ⇒ probe_failed'], []),
     ('W121', 'aether/sideeffect_worldgen.py', '\n        if not isinstance(self.reads_limit, int) or self.reads_limit < 1:', '\n        if False:\n', 'contract_sideeffect_test.py', ['C4 reads_limit=0 ⇒ 构造期拒绝', '失败 1 项：C4 reads_limit=0 ⇒ 构造期拒绝'], []),
-    ('W122', 'scripts/probe_signature_impostor.py', '\n        if not isinstance(n, ast.Assign):', '\n        if True:\n', 'contract_signature_impostor_test.py', ["F3 ⛔ 同源实算 A/B 账逐字段对拍 + caliber 逐键磁盘 hash 零差异 diffs=['st_kinds', 'n_st_policy'] cal_diffs=['scripts/probe_signature_impostor.py'] contract_surface(诊断)={'n_files': (147, 137), 'n_field_level': (1, 1), 'n_default': (0, 0), 'n_constant': (2, 2), 'n_sig': (2, 2), 'n_hardcoded': (0, 0), 'per_file_n': (147, 137)} rp_live(诊断 锚5/实时5)=['scripts/probe_context_gate.py', 'scripts/probe_inliner_relax.py', 'scripts/probe_policy_reach.py', 'tests/contract_context_gate_test.py', 'tests/contract_inliner_relax_test.py']", '有失败 A–E 132 项 + F 组 6 项'], []),
+    ('W122', 'scripts/probe_signature_impostor.py', '\n        if not isinstance(n, ast.Assign):', '\n        if True:\n', 'contract_signature_impostor_test.py', ["F3 ⛔ 同源实算 A/B 账逐字段对拍 + caliber 逐键磁盘 hash 零差异", '有失败 A–E'], []),
     ('W124', 'aether/srcmut.py', '\n    if allow_sample and max_contracts > 0:', '\n    if False:\n', 'contract_srcmut_test.py', ['I8 ⛔⛔ 抽样：`max_source_contracts=1` ⇒ 只跑 1 份、且**不算通过**（抽样 ≠ 验证） runner_calls=0 reasons={"heuristic_no_edits": 14, "over_budget": 1}', 'I9 ⛔⛔ 抽样读数落在证据里：n_contracts_run/n_total 必须写清楚（只写『未通过』与『没跑』不可分辨） []', 'K3 ⛔⛔ 超上限 + allow_sample ⇒ 只选前 3 份，但 n_total 仍是 7（外部必须知道『跑了几份 / 一共几份』） sel=0 total=7', "失败 3 条：['I8 ⛔⛔ 抽样：`max_source_contracts=1` ⇒ 只跑 1 份、且**不算通过**（抽样 ≠ 验证）', 'I9 ⛔⛔ 抽样读数落在证据里：n_contracts_run/n_total 必须写清楚（只写『未通过』与『没跑』不可分辨）', 'K3 ⛔⛔ 超上限 + allow_sample ⇒ 只选前 3 份，但 n_total 仍是 7（外部必须知道『跑了几份 / 一共几份』）']"], []),
     ('W125', 'aether/agent.py', '\n        if strategy == "synth_operators":', '\n        if False:\n', 'contract_stateful_eval_test.py', ['D3 agent 真修 + 全判据终裁绿（非死代码）'], []),
     ('W126', 'aether/check.py', '\n    if not d.is_dir():', '\n    if True:\n', 'contract_static_hygiene_test.py', ['C2 check 能发现本契约（不是只存在于磁盘上）'], []),
@@ -161,26 +161,12 @@ NON_WITHDRAWABLE = {
     'W132': '本轮单条 if 撤回未取得精确红（12 条试 5 条近失中 5 条跨组溢出；二次 30/3813 未命中）；≠ 证明契约恒真，契约自身含反证组',
 }
 
-UNVERIFIED_REPLAY = {
-    # 独立严口径全量重放（r268, HEAD a174ab1, 权威基线 150/0 sha256 32e8cd4d88544b1d）
-    # D7 验证有效性闸拒绝的 15 条：有撤回锚但重放未通过，不作精确撤回锚；
-    # 与 NON_WITHDRAWABLE（无单一可撤条件/预算内未命中）分账，均不宣称契约恒真。
-    'W035': 'contract_default_effect_test.py: 汇总行缺失（验证无效）',
-    'W039': 'contract_embed_auth_test.py: 预期断言名未命中',
-    'W041': 'contract_entrypoints_test.py: 汇总行缺失（验证无效）',
-    'W043': 'contract_env_roles_test.py: 跨组哨兵误伤（实现同时被哨兵覆盖）',
-    'W052': 'contract_form_boundary_test.py: 汇总行缺失（验证无效）',
-    'W069': 'contract_is_shape_test.py: 汇总行缺失（验证无效）',
-    'W075': 'contract_llm_f2p_test.py: 汇总行缺失（验证无效）',
-    'W078': 'contract_loader_gate_test.py: 汇总行缺失（验证无效）',
-    'W082': 'contract_nogold_gap_test.py: 汇总行缺失（验证无效）',
-    'W086': 'contract_observability_test.py: 预期断言名未命中',
-    'W091': 'contract_policy_binding_test.py: 汇总行缺失（验证无效）',
-    'W117': 'contract_selftest_evidence_test.py: 汇总行缺失（验证无效）',
-    'W122': 'contract_signature_impostor_test.py: 汇总行缺失（验证无效）',
-    'W126': 'contract_static_hygiene_test.py: 跨组哨兵误伤',
-    'W146': 'contract_zero_discrimination_test.py: 汇总行缺失（验证无效）',
-}
+#: r294 B3：15 条 UNVERIFIED_REPLAY 全部按装置性根因补齐并转正（114 精确撤回锚 + 33
+#: NON_WITHDRAWABLE = 147）。归因：10 条已实测汇总句式扩展进 summary_rx、1 条 W041
+#: 补失败路径汇总打印、3 条 W039/W043/W086 去动态运行时值（随机端口/日志时间戳/临时
+#: 目录）保留稳定断言名、1 条 W126 指定替代哨兵 contract_caliber_test.py。
+#: 历史归因留痕见 V6-r268-*、X57 与 V6-r294-* 报告。
+UNVERIFIED_REPLAY = {}
 
 DURATIONS = {
     'W001': 1.47,

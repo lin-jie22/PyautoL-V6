@@ -35,9 +35,9 @@ def _rows(*pairs):
 def _main():
     print("P 组：r270 可复跑一致性判据反证（证明判据不是死代码）")
 
-    # P1 冻结样本静态校验：确定性分层、全在 99 精确锚、目标互异、无 UNVERIFIED_REPLAY
+    # P1 冻结样本静态校验：确定性分层、全在 114 精确锚全集、目标互异、无 UNVERIFIED_REPLAY
     st = P.verify_frozen_sample(ROOT)
-    ck("P1 冻结 20 条 == 确定性分层复算且全在 99 精确锚内",
+    ck("P1 冻结 20 条 == 确定性分层复算且全在 114 精确锚全集内",
        st["ok"] and st["n_samples"] == 20 and st["n_targets"] == 20,
        str(st["bad"][:3]))
 
@@ -80,7 +80,7 @@ def _main():
     p2_rows = [{"tag": t, "fast_green": True, "full_green": False} for t in P.RANDOM_CONTROL_TAGS]
     l3 = P.evaluate_controls(p1_rows, p2_rows, {"fast_green": True, "full_green": True})
     ck("P6 恒真快检对照组必败", l3["ok"] and l3["p1_constant_green_must_fail"])
-    ck("P7 随机 10/99 锚对照必败且与冻结样本零重叠",
+    ck("P7 随机 10/114 锚对照必败且与冻结样本零重叠",
        l3["p2_random_subset_must_fail"] and l3["p2_n_false_negative"] == 10
        and not (set(P.FROZEN_SAMPLE_TAGS) & set(P.RANDOM_CONTROL_TAGS)))
     l3_bad = P.evaluate_controls(p1_rows, [], {"fast_green": False, "full_green": True})
@@ -115,7 +115,7 @@ def _main():
        and not (set(pinned) & set(W.SENTINELS)))
 
     # P11 撤回只换 if 条件、保留 body 与缩进
-    by_tag = {c[0]: c for c in W.active_cases()}
+    by_tag = {c[0]: c for c in P.REFERENCE_CASES}
     bad_withdraw = []
     for t in P.FROZEN_SAMPLE_TAGS:
         _tag, _rel, old, new, _target, _kw, _cp = by_tag[t]

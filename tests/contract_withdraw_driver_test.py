@@ -58,6 +58,35 @@ def main() -> int:
     ck("X1e 「N FAILED ->」与「pass=N fail=N」汇总行识别",
        o1e["has_fail_summary"] and W.parse_contract_output("pass=3  fail=1  skip=0\n")["has_fail_summary"])
 
+    # r294 B3-1：10 条实测汇总句式正例 + 3 类事故反证（验证有效性闸不得被放宽）
+    real_summaries = [
+        "❌ FAILS=F1 caliber 14 项磁盘 hash 全对拍\n",
+        "❌ 有失败  共 45 项，FAILS=['B10 x']\n",
+        "❌ 有失败 A–E 162 项 + F 组 6 项\n",
+        "❌ 未通过 ['F1 caliber 24 键同源实算逐键对拍']\n",
+        "结果：FAIL 7\n  - A4 反证 nonliteral_arg 必须拒收: 却解析成功\n",
+    ]
+    ck("X1f r294 实测 5 类汇总句式全部识别且有失败名",
+       all(W.parse_contract_output(s)["has_fail_summary"]
+           and W.parse_contract_output(s)["n_fail"] >= 1 for s in real_summaries))
+    bad_summaries = [
+        "  FAIL A1 只有逐条没有汇总\n",
+        "❌ FAILS=\n",
+        "❌ 有失败  共 0 项，FAILS=[]\n",
+        "❌ 未通过 []\n",
+        "结果：FAIL 0\n",
+    ]
+    ck("X1g r294 事故输入（无汇总/空列表/零失败）不误判为有效汇总",
+       not any(W.parse_contract_output(s)["has_fail_summary"] for s in bad_summaries))
+    res_fail = W.parse_contract_output("结果：FAIL 2\n  - A4 反证 x\n  - G5 反证 y\n")
+    ck("X1h 「结果：FAIL N」汇总段失败名逐条提取",
+       res_fail["n_fail"] == 2 and "A4" in res_fail["fail_names"][0])
+    x1i = W.parse_contract_output("  FAIL G1 服务起来了\n❌ 1 项失败：\n   ✗ G1 服务起来了\n")
+    ck("X1i 「❌ N 项失败：」汇总行不被误当成第 N+1 条失败断言",
+       x1i["has_fail_summary"] and x1i["n_fail"] == 1 and x1i["fail_names"] == ["G1 服务起来了"])
+    ck("X1j 「❌ 0 项失败：」空汇总不算有效失败汇总",
+       not W.parse_contract_output("❌ 0 项失败：\n")["has_fail_summary"])
+
     # X2 锚点唯一性：0 次 / 2 次都拒
     ck("X2 锚点命中 0 次拒写盘",
        not W.check_anchor_unique("if x:\n    pass\n", "\n    if hit:\n"))
@@ -91,6 +120,9 @@ def main() -> int:
        W.sentinels_for("contract_check_test.py") == ("contract_assert_wiring_test.py",))
     ck("X6b 普通目标两份哨兵都在",
        len(W.sentinels_for("contract_agent_test.py")) == 2)
+    ck("X6c r294 W126 替代哨兵排除同源 contract_check_test.py 且保留两份",
+       W.sentinels_for("contract_static_hygiene_test.py", "W126")
+       == ("contract_assert_wiring_test.py", "contract_caliber_test.py"))
 
     # X7 备份过期拒绝覆盖
     ck("X7 当前内容 != mutated sha ⇒ 拒绝覆盖",
@@ -116,16 +148,16 @@ def main() -> int:
        st["ok"] and len(CASES) + len(NON_WITHDRAWABLE) == 147,
        f"cases={len(CASES)} non={len(NON_WITHDRAWABLE)} bad={st['bad'][:3]}")
 
-    # X9/X10 严口径重放四类分账（99 精确锚 / 15 D7 拒绝 / 33 不可撤回）
-    ck("X9 UNVERIFIED_REPLAY 15 条全部来自 CASES 且与 NON_WITHDRAWABLE 无交集",
+    # X9/X10 严口径重放四类分账（r294 B3 救回后：114 精确锚 / 0 未验证 / 33 不可撤回）
+    ck("X9 r294 UNVERIFIED_REPLAY 清零且与 NON_WITHDRAWABLE 无交集",
        set(UNVERIFIED_REPLAY).issubset({c[0] for c in CASES})
        and not (set(UNVERIFIED_REPLAY) & set(NON_WITHDRAWABLE))
-       and len(UNVERIFIED_REPLAY) == 15)
+       and len(UNVERIFIED_REPLAY) == 0)
     active = W.active_cases()
-    ck("X10 实时重放仅 99 条严口径通过锚、r266 三锚仍在册",
-       len(active) == 99
+    ck("X10 r294 实时重放 114 条严口径通过锚、r266 三锚仍在册",
+       len(active) == 114
        and {"W001", "W045", "W142"}.issubset({c[0] for c in active})
-       and st.get("n_replay") == 99 and st.get("n_unverified_replay") == 15)
+       and st.get("n_replay") == 114 and st.get("n_unverified_replay") == 0)
 
     print(f"\n{'✅ 全部通过' if not FAILS else f'❌ {len(FAILS)} 项未通过：'}")
     for f in FAILS:
