@@ -22,7 +22,7 @@
 用法：
     python3 scripts/probe_consistency.py --static
     python3 scripts/probe_consistency.py --run --tree . \
-        --authority /tmp/v6_r270_full.json [--out /tmp/v6_r270_probe.json]
+        --authority /tmp/v6_r294_authority.json [--out /tmp/v6_probe.json]
 """
 from __future__ import annotations
 
@@ -52,7 +52,8 @@ PLACEBO_REL = "scripts/probe_consistency.py"
 R268_AUTHORITY_SHA256 = "32e8cd4d88544b1d"  # 历史参考基线，不作唯一合法值
 PLACEBO_COMMENT = "# r270 placebo arm: comment-only, implementation bytes unchanged\n"
 
-# 确定性分层冻结清单：agent.py 6 抽 2（W001/W125）+ 其余 93 条按 tag 步长 5 取 18 条。
+# 确定性分层冻结清单（r294 重冻结）：114 精确锚全集内 agent.py 6 抽 2（W001/W125）
+# + 其余 108 条按 tag 步长 6 取 18 条，共 20 锚；P2 对照另按步长 9 取 10 条，零重叠。
 #: r294 B3 重冻结（用户拍板）：派生基准钉为固定 114 精确锚全集（CASES - NON_WITHDRAWABLE），
 #: 不再随 UNVERIFIED_REPLAY 的分账变动而漂移。写入前按确定性分层冻结，禁止看结果后换样本。
 REFERENCE_CASES: Tuple[tuple, ...] = tuple(
