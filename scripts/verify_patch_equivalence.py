@@ -21,7 +21,10 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import re
+import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -45,6 +48,59 @@ lrp = _load("eq_repair", "scripts/llm_repair_real_pair.py")
 ORIGIN = "r279_equivalence_rerank_only"
 JUDGMENT_FIELDS = ("verdict", "differential_ok", "differential_evidence",
                    "differential_positive", "n_f2p", "coverage")
+
+# r299 量具侧修法：r246 `_parse_pytest` 用裸子串匹配 `No module named` /
+# `ModuleNotFoundError` / `ImportError`，会把 pytest 的 `SKIPPED ... could not
+# import 'cloudpickle': No module named 'cloudpickle'` 或测试内捕获的异常文本
+# 误判为 collect_err=True（r298 attrs 全套 1207 passed/5 failed/60 errors
+# 全部被错标 unverified）。判据与 `_parse_pytest` 零改；这里仅在本脚本内
+# 以「最终汇总行 + ERROR collecting 行」严格分辨「收集失败」与「跑完但含
+# SKIPPED/异常文本」，避免量具假阳掩盖真实行为等价信号。
+_SUMMARY_LINE_RX = re.compile(
+    r"^(?=.*\b(?:passed|failed|errors?|skipped|xfailed|xpassed|no tests ran)\b)"
+    r"(?:.*\bin\s+\d+(?:\.\d+)?s\b)\s*$", re.MULTILINE)
+
+
+def parse_equivalence_run(out: str, rc: int) -> Dict[str, Any]:
+    """严格解析 pytest 输出：只认最终汇总行计数，只有真收集失败才置 collect_err。"""
+    matches = list(_SUMMARY_LINE_RX.finditer(out))
+    line = matches[-1].group(0).strip() if matches else ""
+    if line:
+        m_pass = re.search(r"(\d+) passed", line)
+        m_fail = re.search(r"(\d+) failed", line)
+        m_err = re.search(r"(\d+) errors?", line)
+        n_pass = int(m_pass.group(1)) if m_pass else 0
+        n_fail = int(m_fail.group(1)) if m_fail else 0
+        n_error = int(m_err.group(1)) if m_err else 0
+    else:
+        n_pass = n_fail = n_error = 0
+    executed = n_pass + n_fail + n_error
+    collecting = "ERROR collecting" in out or "ERROR: file or directory not found" in out
+    no_run = bool(line) and executed == 0 and "no tests ran" in line
+    # 汇总行跑出 >0 用例 ⇒ 收集成功，traceback/SKIPPED 中的 import 词不算收集错；
+    # 无汇总行且 rc 属 pytest 收集/用法错误码（2/3/4/5）⇒ fail-closed 记收集错。
+    collect_err = bool(collecting or no_run or (not line and rc in (2, 3, 4, 5))
+                       or (not line and rc < 0))
+    return {"rc": rc, "n_pass": n_pass, "n_fail": n_fail, "n_error": n_error,
+            "collect_err": collect_err, "summary_line": line}
+
+
+def _run_suite(runner: str, tree: Path, suite: str,
+               env_extra: Dict[str, str] | None) -> Dict[str, Any]:
+    """与 r246 `_run_pytest` 同 env/timeout/suite，仅换严格解析器（判据零改）。"""
+    env = {"PATH": "/usr/bin:/bin:/usr/local/bin", "PYTHONPATH": "",
+           "HOME": "/tmp", "LANG": "en_US.UTF-8"}
+    if env_extra:
+        env.update(env_extra)
+    cmd = shlex.split(runner) + [suite, "-q"]
+    try:
+        p = subprocess.run(cmd, cwd=str(tree), capture_output=True, text=True,
+                           env=env, timeout=180)
+    except Exception as exc:                                     # noqa: BLE001
+        return {"rc": -1, "n_pass": 0, "n_fail": 0, "n_error": 0,
+                "collect_err": True, "summary_line": "",
+                "spawn_error": type(exc).__name__}
+    return parse_equivalence_run(p.stdout + p.stderr, p.returncode)
 
 
 def compare_runs(ref_run: Dict[str, Any], cand_run: Dict[str, Any]) -> Dict[str, Any]:
@@ -122,8 +178,8 @@ def verify_all(repo: Path, sha: str, src: str, suite: str, runner: str,
                 shutil.rmtree(tree)
             shutil.copytree(base, tree)
             (tree / src).write_text(blob, encoding="utf-8")
-            return vrp._run_pytest(runner, tree, suite,
-                                   env_extra=vrp._env_extra_for(subdir, tree))
+            return _run_suite(runner, tree, suite,
+                              env_extra=vrp._env_extra_for(subdir, tree))
 
         ref_run = _run_blob(ref_file.read_text(encoding="utf-8"), "ref")
         results = []

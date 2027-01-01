@@ -73,6 +73,31 @@ ck("E7 显式声明不做裁决", adj["judgment_fields_untouched"]
 adj_all_good = E.equivalence_adjustment(ROWS, {1: c_good, 2: c_good})
 ck("E8 反证：全等价时 suspects 清空（非恒真）", adj_all_good["suspects"] == [])
 
+print("=== P r299 收集错假阳反证（量具侧，判据零改） ===")
+# 真实 r298 attrs 全套输出形态：SKIPPED 行含 `No module named`，但用例已跑完。
+REAL_SKIP = ("SKIPPED [1] tests/test_3rd_party.py:14: could not import "
+             "'cloudpickle': No module named 'cloudpickle'\n"
+             "5 failed, 1207 passed, 6 skipped, 1 xfailed, 60 errors in 5.39s\n")
+p_skip = E.parse_equivalence_run(REAL_SKIP, 1)
+ck("P1 SKIPPED/异常文本含 No module named 不误判收集错",
+   (not p_skip["collect_err"]) and p_skip["n_pass"] == 1207
+   and p_skip["n_fail"] == 5 and p_skip["n_error"] == 60)
+p_good = E.compare_runs(p_skip, p_skip)
+ck("P2 严格解析后跑完的等价候选能判 match（非恒 unverified）",
+   p_good["behavioral_match"] and not p_good["collect_error"]
+   and E.equivalence_adjustment(ROWS, {1: p_good})["adjustments"][0]["rank_adjustment"] == 1)
+p_coll = E.parse_equivalence_run("ERROR collecting tests/test_x.py\n"
+                                 "ImportError while importing test module\n", 2)
+ck("P3 真 ERROR collecting 仍 fail-closed 判收集错",
+   p_coll["collect_err"] and E.compare_runs(REF, p_coll)["collect_error"])
+p_noline = E.parse_equivalence_run("usage: pytest: error: unrecognized arguments\n", 4)
+ck("P4 无汇总行且 pytest 用法/收集错误码仍判收集错", p_noline["collect_err"])
+ck("P5 本脚本仅收紧量具解析，判据脚本与三锁零改",
+   "vrp._run_pytest" not in eq_src
+   and "parse_equivalence_run" in eq_src
+   and hashlib.sha256((ROOT / "aether" / "agent.py").read_bytes())
+   .hexdigest().startswith("81dd4c40"))
+
 print("=== S 落盘口与隔离 ===")
 help_txt = subprocess.run([PY, "-m", "aether.cli", "b-repair", "--help"],
                           cwd=str(ROOT), capture_output=True, text=True).stdout
